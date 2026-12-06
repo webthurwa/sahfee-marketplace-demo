@@ -1,0 +1,31 @@
+# Firebase App Hosting configuration for demo.sahfee.tech (project: sah-fee)
+# Deploy as a standalone backend pointing at https://app.sahfee.tech
+
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 10
+  concurrency: 80
+
+env:
+  - variable: NEXT_PUBLIC_DEMO_URL
+    value: "https://demo.sahfee.tech"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: SAHFEE_API_URL
+    value: "https://app.sahfee.tech"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_SAHFEE_API_URL
+    value: "https://app.sahfee.tech"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_SAHFEE_WEB_URL
+    value: "https://sahfee.tech"
+    availability:
+      - BUILD
+      - RUNTIME

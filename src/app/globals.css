@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --kova-bg: #fafaf9;
+  --kova-surface: #ffffff;
+  --kova-ink: #0f172a;
+  --kova-muted: #475569;
+  --kova-border: #e2e8f0;
+  --sahfee-emerald: #10b981;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--kova-bg);
+  color: var(--kova-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Native dialog backdrop styling */
+dialog::backdrop {
+  background: rgba(9, 9, 11, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes pulse-soft {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
