@@ -35,7 +35,6 @@ export function MarketplaceClient() {
   const [keySet, setKeySet] = useState<SahfeeKeySet | null>(null);
   const [listings, setListings] = useState<MarketplaceListing[]>(INITIAL_CATALOG);
   const [syncing, setSyncing] = useState(true);
-  const [badgeRefreshKey, setBadgeRefreshKey] = useState(0);
 
   // Filters
   const [category, setCategory] = useState<ListingCategory>("All");
@@ -133,7 +132,6 @@ export function MarketplaceClient() {
       );
 
       setListings(synced);
-      setBadgeRefreshKey((k) => k + 1);
     } finally {
       setSyncing(false);
     }
@@ -174,12 +172,10 @@ export function MarketplaceClient() {
         item.id === listingId ? { ...item, proof: updatedProof } : item
       )
     );
-    setBadgeRefreshKey((k) => k + 1);
   };
 
   const handleListingPublished = (newListing: MarketplaceListing) => {
     setListings((prev) => [newListing, ...prev]);
-    setBadgeRefreshKey((k) => k + 1);
     setCategory("All");
   };
 
@@ -188,10 +184,6 @@ export function MarketplaceClient() {
     setScamTargetId(targetId);
     setSellModalOpen(true);
   };
-
-  const badgeApiBase =
-    health?.mode === "live" ? health.apiBaseUrl : "/api/sahfee";
-  const badgeLinkBase = health?.apiBaseUrl || "https://app.sahfee.tech";
 
   const verifiedCount = listings.filter(
     (l) => l.proof && l.proof.status !== "reported_stolen"
@@ -287,14 +279,14 @@ export function MarketplaceClient() {
                 <span>How Sahfee Protects Online Marketplaces</span>
               </div>
               <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
-                Know the seller really has the item — before you send money.
+                Never trust a sticker. Know the seller really has the item.
               </h1>
               <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Online scammers steal real photos from other people&apos;s listings to
-                trick buyers into sending deposits. This sample store shows how{" "}
-                <strong>Sahfee</strong> fixes that: real seller photos get a green
-                badge, stolen screenshots get blocked automatically, and ownership
-                passes to the buyer with a simple QR code.
+                Scammers steal real listing photos—and can easily Photoshop a
+                fake &ldquo;Verified&rdquo; badge onto them. That&apos;s why{" "}
+                <strong>Sahfee</strong> never puts badges on photos: stolen
+                screenshots are blocked automatically before going live, and
+                buyers can check any photo&apos;s invisible proof in one tap.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-2.5">
@@ -341,11 +333,11 @@ export function MarketplaceClient() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    1. Spot Real Photos
+                    1. Tap to Verify Any Photo
                   </div>
                   <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                    Green badge = seller snapped a live photo of the real item. Click
-                    here to inspect one.
+                    Zero fakeable badges on photos. Tap any item to verify the
+                    invisible live proof yourself.
                   </p>
                 </div>
               </button>
@@ -360,11 +352,11 @@ export function MarketplaceClient() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    2. Catch Stolen Screenshots
+                    2. Stolen Photos Blocked Automatically
                   </div>
                   <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                    Even if a scammer crops a photo, Sahfee recognizes it and stops
-                    the fake post. Try it now.
+                    Even cropped screenshots get stopped at upload before any
+                    buyer ever sees the fake post.
                   </p>
                 </div>
               </button>
@@ -422,7 +414,7 @@ export function MarketplaceClient() {
                 onChange={(e) => setVerifiedOnly(e.target.checked)}
                 className="h-3.5 w-3.5 accent-emerald-600"
               />
-              <span>Show Verified Only ({verifiedCount})</span>
+              <span>Live Photo Checked Only ({verifiedCount})</span>
             </label>
           </div>
         </section>
@@ -466,9 +458,6 @@ export function MarketplaceClient() {
                 <ListingCard
                   key={listing.id}
                   listing={listing}
-                  badgeApiBase={badgeApiBase}
-                  badgeLinkBase={badgeLinkBase}
-                  badgeRefreshKey={badgeRefreshKey}
                   onInspect={(l) => setSelectedListingId(l.id)}
                   onTestScam={(l) => openSellLab("scam", l.id)}
                 />
@@ -522,9 +511,6 @@ export function MarketplaceClient() {
           key={selectedListing.id}
           listing={selectedListing}
           onClose={() => setSelectedListingId(null)}
-          badgeApiBase={badgeApiBase}
-          badgeLinkBase={badgeLinkBase}
-          badgeRefreshKey={badgeRefreshKey}
           keySet={keySet}
           onProofUpdated={handleProofUpdated}
           onTrace={pushTrace}

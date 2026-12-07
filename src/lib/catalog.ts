@@ -169,7 +169,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
     listedAgo: "5h ago",
     serialMasked: "LQ3-58•••204",
     description:
-      "This example shows what happens when an owner marks an item as stolen in Sahfee: the badge immediately turns red, buying is locked, and anyone trying to repost this photo gets blocked.",
+      "This example shows what happens when an owner marks an item as stolen in Sahfee: checkout locks right away, every live photo check turns red, and anyone trying to repost this photo gets blocked automatically.",
     specs: [
       "60MP Full-Frame Sensor",
       "Built-In 28mm f/1.7 Lens",

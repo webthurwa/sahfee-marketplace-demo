@@ -11,6 +11,7 @@ import {
   Lock,
   MapPin,
   QrCode,
+  SearchCheck,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
@@ -29,14 +30,10 @@ import {
   extractProofFromJpeg,
   verifyProofOffline,
 } from "@/lib/sahfee/cryptoClient";
-import { SahfeeBadgeElement } from "./SahfeeBadgeElement";
 
 interface ListingDetailModalProps {
   listing: MarketplaceListing | null;
   onClose: () => void;
-  badgeApiBase: string;
-  badgeLinkBase: string;
-  badgeRefreshKey: number;
   keySet: SahfeeKeySet | null;
   onProofUpdated: (listingId: string, updatedProof: PublicProofRecord) => void;
   onTrace: (trace: SahfeeApiTrace) => void;
@@ -57,9 +54,6 @@ interface OfflineCheckResult {
 export function ListingDetailModal({
   listing,
   onClose,
-  badgeApiBase,
-  badgeLinkBase,
-  badgeRefreshKey,
   keySet,
   onProofUpdated,
   onTrace,
@@ -227,7 +221,7 @@ export function ListingDetailModal({
       onProofUpdated(listing.id, data.proof as PublicProofRecord);
       setTransferClaim(null);
       setTransferSuccess(
-        `Done! Ownership just moved to ${data.proof.ownerLabel}. The QR code is now used up and the badge updated automatically.`
+        `Done! Ownership just moved to ${data.proof.ownerLabel}. The one-time QR code is now used up and every future photo check will show the new owner.`
       );
     } catch (err) {
       setTransferError(
@@ -372,8 +366,8 @@ export function ListingDetailModal({
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed opacity-90">
                       {offlineResult.hasEmbeddedJpegReceipt
-                        ? `Sahfee checked the invisible digital receipt tucked inside this photo. It hasn't been edited or faked, and it belongs to ${displaySeller}.`
-                        : `Sahfee verified the original proof record for this photo right in your browser. Current verified owner: ${displaySeller}.`}
+                        ? `Sahfee never puts badges on photos so scammers can't fake them. We just checked the invisible receipt hidden inside this clean photo—it's genuine and belongs to ${displaySeller}.`
+                        : `Sahfee checked the original proof record for this photo right in your browser. Current verified owner: ${displaySeller}.`}
                     </p>
 
                     <details className="mt-2.5">
@@ -452,18 +446,28 @@ export function ListingDetailModal({
           {/* Right column: listing details & simple interactive tabs */}
           <div className="flex flex-col p-5 lg:col-span-6 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {proof ? (
-                <SahfeeBadgeElement
-                  proofId={proof.proofId}
-                  apiBase={badgeApiBase}
-                  linkBase={badgeLinkBase}
-                  theme="light"
-                  refreshKey={badgeRefreshKey}
-                />
+              {isStolen ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-3 py-1 text-xs font-semibold text-red-800">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Reported Stolen · Blocked
+                </span>
+              ) : proof ? (
+                <button
+                  type="button"
+                  onClick={handleRunOfflineVerify}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-800 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+                >
+                  <SearchCheck className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>
+                    {offlineResult?.signatureValid
+                      ? "Verified Live by You Just Now"
+                      : "Never trust a sticker · Tap to verify photo"}
+                  </span>
+                </button>
               ) : (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                   <ShieldOff className="h-3.5 w-3.5" />
-                  Not Verified Yet
+                  Unchecked Gallery Photo
                 </span>
               )}
 
@@ -474,7 +478,7 @@ export function ListingDetailModal({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
                 >
-                  <span>View Receipt</span>
+                  <span>Check on Sahfee</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
               )}
@@ -746,9 +750,9 @@ export function ListingDetailModal({
                     </div>
                     <p className="mt-1 leading-relaxed text-red-900/85">
                       If an item is ever lost or stolen, the real owner can flip one
-                      switch. Every badge turns red across the marketplace, checkout
-                      locks, and anyone who tries to repost the photo gets stopped
-                      automatically.
+                      switch. Checkout locks across the marketplace, every live
+                      verification check turns red, and anyone trying to repost the
+                      photo gets blocked automatically at upload.
                     </p>
                   </div>
 

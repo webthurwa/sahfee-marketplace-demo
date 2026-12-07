@@ -626,8 +626,9 @@ export function SellVerifyModal({
                 </div>
                 <p className="mt-1 text-emerald-900/85">
                   Upload any photo or snap one with your camera. Sahfee checks that
-                  nobody else already owns the photo, adds an invisible proof receipt
-                  (no ugly watermark!), and puts a green verified badge on your listing.
+                  nobody else already owns the photo, tucks an invisible proof
+                  receipt inside the clean image (zero badges or watermarks!), and
+                  publishes it so buyers can verify it live in one tap.
                 </p>
               </div>
 

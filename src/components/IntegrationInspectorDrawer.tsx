@@ -261,22 +261,22 @@ const isValid = embedded ? await verifyProofOffline(embedded, keys[0]) : false;`
             <div className="space-y-5">
               {[
                 {
-                  key: "widget",
-                  title: "1. Drop-In Listing Badge (2 lines of HTML)",
-                  desc: "Zero-dependency Shadow DOM Web Component rendered on every verified Kova card.",
-                  code: widgetSnippet,
-                },
-                {
                   key: "gate",
-                  title: "2. Upload-Time Scam Photo Gate (REST API v1)",
-                  desc: "Called by Kova's backend before publishing a listing to block stolen screenshots.",
+                  title: "1. Automatic Upload-Time Scam Gate (REST API v1)",
+                  desc: "Called by Kova's backend before publishing a listing to block stolen or cropped screenshots automatically.",
                   code: uploadGateSnippet,
                 },
                 {
                   key: "offline",
-                  title: "3. Offline Browser Ed25519 Verification (@sahfee/sdk)",
-                  desc: "Extracts the invisible SAHFEE:v1: JPEG COM receipt and verifies with WebCrypto.",
+                  title: "2. One-Tap Offline Ed25519 Verification (@sahfee/sdk)",
+                  desc: "Extracts the invisible SAHFEE:v1: receipt from clean photos (zero badges stamped on images) and verifies via WebCrypto.",
                   code: offlineVerifySnippet,
+                },
+                {
+                  key: "widget",
+                  title: "3. Optional Tap-to-Verify Control (@sahfee/widget)",
+                  desc: "Always render outside the photo frame so sellers cannot Photoshop a fake badge onto an image.",
+                  code: widgetSnippet,
                 },
               ].map((block) => (
                 <div
