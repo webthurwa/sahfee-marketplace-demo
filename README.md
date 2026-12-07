@@ -51,9 +51,11 @@ Open [http://localhost:3001](http://localhost:3001).
 
 ---
 
-## Deploying to `demo.sahfee.tech` (Firebase App Hosting)
+## Deploying to `demo.sahfee.tech` (Firebase App Hosting on `sah-fee`)
 
-`apphosting.yaml` is pre-configured for `demo.sahfee.tech` calling `https://app.sahfee.tech`.
+`firebase.json`, `.firebaserc`, and `apphosting.yaml` are pre-configured as an isolated second App Hosting backend (`sahfee-marketplace-demo`) on project `sah-fee`. Because `firebase.json` contains **only** the `apphosting` block for `sahfee-marketplace-demo`, deploying from this repo never touches `sahfee-marketing`, Firestore rules, or any classic Firebase Hosting sites on `sah-fee`.
+
+### Deploy from Source
 
 ```bash
 npx -y firebase-tools@latest apphosting:backends:create \
@@ -63,6 +65,8 @@ npx -y firebase-tools@latest apphosting:backends:create \
 
 npx -y firebase-tools@latest deploy --project sah-fee --only apphosting
 ```
+
+*(Alternatively, push this repo to GitHub and connect it under **Firebase Console → App Hosting → Create backend → `sahfee-marketplace-demo`** for automatic `git push` deploys.)*
 
 Then attach `demo.sahfee.tech` under **Firebase Console → App Hosting → `sahfee-marketplace-demo` → Domains → Add custom domain**.
 
