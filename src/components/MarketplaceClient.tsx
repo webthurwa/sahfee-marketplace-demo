@@ -293,105 +293,139 @@ export function MarketplaceClient() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        {/* Sequential Reveal: One calm, focused prompt at a time */}
+        {/* Sequential Reveal: High-contrast dark guide strip above the light store */}
         {!tourDismissed && (
           <section
-            aria-label="Interactive Sahfee walkthrough"
-            className="mb-8 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs sm:px-6"
+            aria-label="Interactive 3-step Sahfee demo guide"
+            className="mb-8 overflow-hidden rounded-2xl bg-slate-950 p-5 text-white shadow-md sm:p-6"
           >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1">
-                {/* Step progress dots */}
-                <div className="flex items-center gap-2 text-[11px] font-semibold">
-                  {([1, 2, 3] as const).map((n) => {
-                    const completed =
-                      (n === 1 && Boolean(verifiedListingId)) ||
-                      (n === 2 && scamTested) ||
-                      (n === 3 && handoverDone);
-                    const isCurrent = activeStep === n;
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setManualTourStep(n)}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 transition ${
-                          isCurrent
-                            ? "bg-slate-950 text-white"
-                            : completed
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                        }`}
-                      >
-                        {completed ? (
-                          <Check className="h-3 w-3" aria-hidden="true" />
-                        ) : (
-                          <span>{n}</span>
-                        )}
-                        <span className="hidden sm:inline">
-                          {n === 1 ? "Verify" : n === 2 ? "Catch Scam" : "Handover"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <span className="text-slate-400">·</span>
-                  <span className="font-normal text-slate-500">
-                    {activeStep === "done"
-                      ? "All 3 steps complete"
-                      : `Step ${activeStep} of 3`}
-                  </span>
-                </div>
-
-                {/* Single crisp prompt for the current step */}
-                <p className="mt-2 text-sm text-slate-700">
-                  {activeStep === 1 && (
-                    <>
-                      <strong className="text-slate-950">
-                        Never trust a badge on a photo.
-                      </strong>{" "}
-                      Tap any item below to verify the invisible live proof tucked
-                      inside its clean photo.
-                    </>
-                  )}
-                  {activeStep === 2 && (
-                    <>
-                      <strong className="text-slate-950">
-                        Photo verified!
-                      </strong>{" "}
-                      Now watch what happens if a scammer screenshots and crops
-                      that photo to post a fake listing.
-                    </>
-                  )}
-                  {activeStep === 3 && (
-                    <>
-                      <strong className="text-slate-950">
-                        Scam blocked automatically.
-                      </strong>{" "}
-                      Finally, see how ownership transfers safely when an item
-                      ships via a third-party courier.
-                    </>
-                  )}
-                  {activeStep === "done" && (
-                    <>
-                      <strong className="text-slate-950">
-                        That&apos;s Sahfee end-to-end:
-                      </strong>{" "}
-                      clean photos, automatic scam blocking, and safe courier
-                      handover. Feel free to keep exploring.
-                    </>
-                  )}
-                </p>
+            {/* Top label + progress + dismiss */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                <span
+                  className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse-soft"
+                  aria-hidden="true"
+                />
+                <span>Start Here · Try Sahfee in 3 Quick Steps</span>
               </div>
 
-              {/* Single clear step CTA */}
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  {[Boolean(verifiedListingId), scamTested, handoverDone].filter(
+                    Boolean
+                  ).length}
+                  /3 completed
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTourDismissed(true)}
+                  className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                  aria-label="Hide walkthrough bar"
+                  title="Hide guide"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Clearly clickable 3-step selector */}
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { n: 1 as const, label: "1. Verify a Photo", done: Boolean(verifiedListingId) },
+                  { n: 2 as const, label: "2. Catch a Scammer", done: scamTested },
+                  { n: 3 as const, label: "3. Courier Handover", done: handoverDone },
+                ] as const
+              ).map((step, idx) => {
+                const isCurrent = activeStep === step.n;
+                return (
+                  <React.Fragment key={step.n}>
+                    <button
+                      type="button"
+                      onClick={() => setManualTourStep(step.n)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                        isCurrent
+                          ? "border-white bg-white text-slate-950 shadow-xs"
+                          : step.done
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                            : "border-white/15 bg-white/5 text-zinc-200 hover:border-white/30 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      {step.done && (
+                        <Check
+                          className={`h-3.5 w-3.5 ${
+                            isCurrent ? "text-emerald-600" : "text-emerald-400"
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{step.label}</span>
+                    </button>
+                    {idx < 2 && (
+                      <ArrowRight
+                        className="hidden h-3.5 w-3.5 text-zinc-600 sm:block"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
+            {/* Current step explanation + unmistakable emerald CTA */}
+            <div className="mt-4 flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm leading-relaxed text-zinc-300">
+                {activeStep === 1 && (
+                  <>
+                    <strong className="text-white">
+                      Sahfee never puts badges on photos.
+                    </strong>{" "}
+                    Click the button on the right (or tap any item below) to
+                    verify the hidden live proof inside a clean listing photo.
+                  </>
+                )}
+                {activeStep === 2 && (
+                  <>
+                    <strong className="text-white">
+                      {verifiedListingId
+                        ? "Photo verified! Next:"
+                        : "Test scammer protection:"}
+                    </strong>{" "}
+                    Watch what happens when a scammer screenshots and crops a
+                    real listing photo to post a fake deal.
+                  </>
+                )}
+                {activeStep === 3 && (
+                  <>
+                    <strong className="text-white">
+                      {scamTested
+                        ? "Scam blocked! Final step:"
+                        : "Test safe delivery handover:"}
+                    </strong>{" "}
+                    See how ownership locks In Transit and transfers safely when
+                    an item is delivered by a third-party courier.
+                  </>
+                )}
+                {activeStep === "done" && (
+                  <>
+                    <strong className="text-white">
+                      All 3 steps complete!
+                    </strong>{" "}
+                    You&apos;ve seen live photo verification, automatic scam
+                    blocking, and courier handover. Feel free to keep exploring.
+                  </>
+                )}
+              </p>
+
+              <div className="shrink-0">
                 {activeStep === 1 && firstVerifiedListing && (
                   <button
                     type="button"
                     onClick={() => openListing(firstVerifiedListing.id, "verify")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 sm:w-auto"
                   >
-                    <span>Inspect MacBook</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>Start Step 1: Verify a Photo</span>
+                    <ArrowRight className="h-4 w-4" />
                   </button>
                 )}
 
@@ -399,10 +433,10 @@ export function MarketplaceClient() {
                   <button
                     type="button"
                     onClick={() => openSellModal("scam", activeTargetId)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 sm:w-auto"
                   >
-                    <span>Try Stolen Repost</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>Run Step 2: Catch a Scammer</span>
+                    <ArrowRight className="h-4 w-4" />
                   </button>
                 )}
 
@@ -410,10 +444,10 @@ export function MarketplaceClient() {
                   <button
                     type="button"
                     onClick={() => openListing(activeTargetId, "handover")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 sm:w-auto"
                   >
-                    <span>Try Courier Handover</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>Run Step 3: Courier Handover</span>
+                    <ArrowRight className="h-4 w-4" />
                   </button>
                 )}
 
@@ -422,22 +456,12 @@ export function MarketplaceClient() {
                     href={`${webUrl}/enterprise#pilot-form`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 sm:w-auto"
                   >
                     <span>Add Sahfee to Your Site</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-4 w-4" />
                   </a>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setTourDismissed(true)}
-                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="Hide walkthrough bar"
-                  title="Hide walkthrough"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             </div>
           </section>
