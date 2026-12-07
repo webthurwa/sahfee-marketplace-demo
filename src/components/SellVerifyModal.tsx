@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
-  Fingerprint,
   ImagePlus,
   Search,
   ShieldAlert,
@@ -50,7 +49,7 @@ export function SellVerifyModal({
 }: SellVerifyModalProps) {
   const [tab, setTab] = useState<SellModalTab>(initialTab);
 
-  // --- Tab 1: Scammer Attack Simulator ---
+  // --- Tab 1: Catch a Scammer ---
   const verifiedListings = listings.filter((l) => Boolean(l.proof?.proofId));
   const [scamTargetId, setScamTargetId] = useState<string>(
     initialScamTargetId || verifiedListings[0]?.id || ""
@@ -65,7 +64,7 @@ export function SellVerifyModal({
     verdict: VerifyResult;
   } | null>(null);
 
-  // --- Tab 2: Legit Seller Post ---
+  // --- Tab 2: Post Your Own Item ---
   const [postTitle, setPostTitle] = useState("Fujifilm X100VI Digital Camera — Silver");
   const [postCategory, setPostCategory] =
     useState<Exclude<ListingCategory, "All">>("Cameras");
@@ -83,7 +82,7 @@ export function SellVerifyModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // --- Tab 3: Buyer Verify ---
+  // --- Tab 3: Check Any Photo ---
   const [verifyQuery, setVerifyQuery] = useState("");
   const [verifyClaimedSeller, setVerifyClaimedSeller] = useState("");
   const [verifyRunning, setVerifyRunning] = useState(false);
@@ -146,7 +145,9 @@ export function SellVerifyModal({
       });
     } catch (err) {
       setScamPreview(null);
-      setPostError(err instanceof Error ? err.message : "Scam simulation failed");
+      setPostError(
+        err instanceof Error ? err.message : "Could not run the test right now"
+      );
     } finally {
       setScamRunning(false);
     }
@@ -157,7 +158,6 @@ export function SellVerifyModal({
     reader.onload = async () => {
       const rawDataUrl = String(reader.result || "");
       try {
-        // Check if uploaded JPEG already carries an invisible SAHFEE:v1 COM signature
         const rawBytes = dataUrlToBytes(rawDataUrl);
         const embedded = extractProofFromJpeg(rawBytes);
         const processed = await processImageInBrowser(rawDataUrl);
@@ -188,7 +188,7 @@ export function SellVerifyModal({
       } catch (err) {
         if (target === "post") {
           setPostError(
-            err instanceof Error ? err.message : "Could not read image"
+            err instanceof Error ? err.message : "Could not read that photo"
           );
         } else {
           setVerifyRunning(false);
@@ -215,7 +215,7 @@ export function SellVerifyModal({
       });
     } catch {
       setPostError(
-        "Camera permission denied or unavailable. Upload any photo from your device instead."
+        "Camera access wasn't allowed. You can upload any photo from your device instead."
       );
     }
   };
@@ -244,7 +244,7 @@ export function SellVerifyModal({
   const handlePublishVerifiedListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postImageDataUrl) {
-      setPostError("Capture or upload a product photo first.");
+      setPostError("Please take or upload a photo of your item first.");
       return;
     }
 
@@ -255,7 +255,7 @@ export function SellVerifyModal({
     try {
       const seller = postSeller.trim() || "@alex_gear";
 
-      // Step 1: Kova Upload Gate checks POST /api/v1/verify BEFORE accepting the listing
+      // Check if this photo is already owned by someone else or reported stolen
       const rawBytes = dataUrlToBytes(postImageDataUrl);
       const hasEmbedded = extractProofFromJpeg(rawBytes) !== null;
       const gateRes = await fetch("/api/sahfee/verify", {
@@ -281,25 +281,25 @@ export function SellVerifyModal({
         return;
       }
 
-      // Step 2: Sign & register live photo proof via POST /api/v1/proofs
+      // Create the verified Sahfee photo proof
       const createRes = await fetch("/api/sahfee/proofs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          itemTitle: postTitle.trim() || "Verified Tech Item",
+          itemTitle: postTitle.trim() || "Verified Item",
           imageDataUrl: postImageDataUrl,
           pHashHex: postPHash || undefined,
           ownerLabel: seller,
           liveness: {
             score: 99.1,
-            method: "Kova Live Seller Capture",
+            method: "Live Seller Photo",
             screenCheckPassed: true,
           },
         }),
       });
       const createData = await createRes.json();
       if (!createRes.ok) {
-        throw new Error(createData.error || "Failed to register Sahfee proof");
+        throw new Error(createData.error || "Could not verify photo");
       }
       if (createData.trace) onTrace(createData.trace);
 
@@ -308,26 +308,26 @@ export function SellVerifyModal({
       const newListing: MarketplaceListing = {
         id: `kova-live-${Date.now()}`,
         title: postTitle.trim() || proof.itemTitle,
-        subtitle: "Just verified live via Sahfee Ed25519 capture",
+        subtitle: "Just posted with a verified Sahfee photo",
         category: postCategory,
         priceUsd: priceNum,
         retailPriceUsd: Math.round(priceNum * 1.28),
         condition: "Like New",
         location: "San Francisco, CA",
-        shippingNote: "Insured 2-Day Express",
+        shippingNote: "Insured 2-Day Shipping",
         sellerHandle: seller,
         sellerName: seller.replace(/^@/, ""),
         sellerRating: 5.0,
         sellerSales: 12,
         listedAgo: "just now",
-        serialMasked: "LIVE-VERIFIED",
+        serialMasked: "VERIFIED",
         description:
-          "Live-captured and cryptographically signed through Kova's Sahfee seller upload gate. Clean unwatermarked JPEG carries an invisible SAHFEE:v1 Ed25519 receipt.",
+          "Posted using Kova's built-in Sahfee check. The clean photo carries an invisible proof receipt so buyers know it's genuine, and nobody else can steal it.",
         specs: [
-          "Sahfee Live Signed",
-          `pHash ${proof.pHashHex.slice(0, 8)}…`,
-          "Invisible JPEG COM Proof",
-          "QR Transfer Ready",
+          "Verified by Sahfee",
+          "Clean Photo (No Watermark)",
+          "Stolen-Photo Protected",
+          "Ready for QR Handover",
         ],
         imagePath: createData.selfVerifyingImageDataUrl || postImageDataUrl,
         selfVerifyingImageDataUrl:
@@ -341,7 +341,7 @@ export function SellVerifyModal({
       onListingPublished(newListing);
       onClose();
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : "Failed to publish");
+      setPostError(err instanceof Error ? err.message : "Could not post listing");
     } finally {
       setPostSubmitting(false);
     }
@@ -375,7 +375,7 @@ export function SellVerifyModal({
       className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-xs sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Sahfee Marketplace Upload Gate & Scam Simulator"
+      aria-label="Try Sahfee Protection"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -385,23 +385,23 @@ export function SellVerifyModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
           <div>
             <h2 className="text-base font-extrabold text-slate-950 sm:text-lg">
-              Kova × Sahfee Live Trust &amp; Safety Lab
+              Try Sahfee Yourself
             </h2>
             <p className="text-xs text-slate-500">
-              Test upload-time stolen-photo blocking, live Ed25519 listing creation, or buyer verification.
+              See how scammers get caught, post your own verified listing, or check any photo.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-            aria-label="Close modal"
+            aria-label="Close"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Mode selector tabs */}
+        {/* Simple 3-tab selector */}
         <div className="flex flex-wrap gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 sm:px-6">
           <button
             type="button"
@@ -413,7 +413,7 @@ export function SellVerifyModal({
             }`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />
-            <span>1. Simulate Scammer Repost</span>
+            <span>1. Catch a Scammer</span>
           </button>
 
           <button
@@ -426,7 +426,7 @@ export function SellVerifyModal({
             }`}
           >
             <ImagePlus className="h-3.5 w-3.5" />
-            <span>2. Post Verified Listing</span>
+            <span>2. Post an Item</span>
           </button>
 
           <button
@@ -439,33 +439,31 @@ export function SellVerifyModal({
             }`}
           >
             <Search className="h-3.5 w-3.5" />
-            <span>3. Verify Any Photo / ID</span>
+            <span>3. Check Any Photo</span>
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6">
-          {/* TAB 1: SCAMMER REPOST SIMULATOR */}
+          {/* TAB 1: CATCH A SCAMMER */}
           {tab === "scam" && (
             <div className="space-y-5">
               <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4 text-xs text-red-950">
                 <div className="font-bold">
-                  How Scammers Bypass Naive EXIF Verification — And How Sahfee Catches Them
+                  What happens if a scammer steals a real seller&apos;s photo?
                 </div>
                 <p className="mt-1 leading-relaxed text-red-900/85">
-                  Clicking below takes a verified Kova listing photo,{" "}
-                  <strong>crops 8% off the borders</strong>, shifts brightness,{" "}
-                  <strong>strips 100% of EXIF &amp; SAHFEE:v1 metadata</strong> on an
-                  HTML5 canvas, recompresses at 72% JPEG quality, and attempts to
-                  repost it under a scammer account via{" "}
-                  <code className="font-mono font-semibold">POST /api/v1/verify</code>.
+                  Scammers usually screenshot a real listing, crop the edges, and
+                  repost it at a cheap price to steal deposits. Screenshots wipe out
+                  hidden file info — but <strong>Sahfee still recognizes the photo itself</strong>{" "}
+                  and blocks the fake listing right away.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-700">
-                    Target Verified Listing to Steal
+                    Pick a real listing to copy
                   </label>
                   <select
                     value={selectedScamTarget?.id || ""}
@@ -485,7 +483,7 @@ export function SellVerifyModal({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700">
-                    Scammer Account Handle
+                    Fake scammer username
                   </label>
                   <input
                     type="text"
@@ -503,22 +501,22 @@ export function SellVerifyModal({
                 disabled={scamRunning || !selectedScamTarget}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
               >
-                <Fingerprint className="h-4 w-4" />
+                <AlertTriangle className="h-4 w-4" />
                 <span>
                   {scamRunning
-                    ? "Cropping, Stripping EXIF & Calling POST /api/v1/verify…"
-                    : `Run Live Scammer Attack on "${selectedScamTarget?.title || "Listing"}"`}
+                    ? "Cropping Screenshot & Testing Sahfee…"
+                    : `Try Posting a Stolen Screenshot of "${selectedScamTarget?.title || "This Item"}"`}
                 </span>
               </button>
 
               {scamPreview && (
                 <div className="space-y-4">
-                  {/* Visual comparison */}
+                  {/* Side-by-side visual comparison */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3">
                       <div className="mb-2 flex items-center justify-between text-[11px] font-bold text-emerald-900">
-                        <span>Original Verified Seller Photo</span>
-                        <span className="font-mono text-emerald-700">
+                        <span>Real Seller&apos;s Photo</span>
+                        <span className="text-emerald-700">
                           {selectedScamTarget?.proof?.ownerLabel}
                         </span>
                       </div>
@@ -527,35 +525,31 @@ export function SellVerifyModal({
                         alt="Original seller listing"
                         className="aspect-[4/3] w-full rounded-xl object-cover"
                       />
-                      <div className="mt-2 font-mono text-[10px] text-emerald-800">
-                        Proof ID: {selectedScamTarget?.proof?.proofId} · pHash:{" "}
-                        {selectedScamTarget?.proof?.pHashHex}
+                      <div className="mt-2 text-[11px] text-emerald-800">
+                        Taken live by the real owner on Kova
                       </div>
                     </div>
 
                     <div className="overflow-hidden rounded-2xl border border-red-200 bg-red-50/40 p-3">
                       <div className="mb-2 flex items-center justify-between text-[11px] font-bold text-red-900">
-                        <span>Scammer Cropped &amp; Stripped Screenshot</span>
-                        <span className="font-mono text-red-700">
-                          {scammerHandle}
-                        </span>
+                        <span>Scammer&apos;s Cropped Screenshot</span>
+                        <span className="text-red-700">{scammerHandle}</span>
                       </div>
                       <img
                         src={scamPreview.strippedDataUrl}
                         alt="Cropped scammer screenshot"
                         className="aspect-[4/3] w-full rounded-xl object-cover"
                       />
-                      <div className="mt-2 font-mono text-[10px] text-red-800">
-                        EXIF/COM SAHFEE:v1:{" "}
+                      <div className="mt-2 text-[11px] text-red-800">
+                        Cropped, brightened &amp; hidden photo info{" "}
                         <strong>
-                          {scamPreview.hasEmbeddedMetadata ? "Present" : "STRIPPED (0 bytes)"}
-                        </strong>{" "}
-                        · Query pHash: {scamPreview.strippedPHash}
+                          {scamPreview.hasEmbeddedMetadata ? "intact" : "completely wiped"}
+                        </strong>
                       </div>
                     </div>
                   </div>
 
-                  {/* Live Verdict Card */}
+                  {/* Plain-English Result */}
                   <div
                     className={`rounded-2xl border-2 p-5 ${
                       scamPreview.verdict.verdict === "stolen_or_reused" ||
@@ -567,45 +561,54 @@ export function SellVerifyModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <ShieldAlert className="h-5 w-5 text-red-600" />
-                        <span className="text-sm font-extrabold uppercase tracking-wide">
-                          UPLOAD BLOCKED BY KOVA — {scamPreview.verdict.headline}
+                        <span className="text-sm font-extrabold">
+                          Blocked! Sahfee Caught the Stolen Photo
                         </span>
                       </div>
-                      <span className="rounded-full bg-red-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
-                        verdict: {scamPreview.verdict.verdict}
-                      </span>
+                      {scamPreview.verdict.match && (
+                        <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                          {scamPreview.verdict.match.similarityPercent}% visual match
+                        </span>
+                      )}
                     </div>
                     <p className="mt-2 text-xs leading-relaxed">
-                      {scamPreview.verdict.summary}
+                      {scamPreview.verdict.verdict === "reported_stolen"
+                        ? `This item was reported stolen by ${scamPreview.verdict.match?.proof.ownerLabel}. Kova blocked the listing immediately.`
+                        : `Even though the screenshot erased all hidden photo data, Sahfee recognized this picture as belonging to ${scamPreview.verdict.match?.proof.ownerLabel || "another seller"} — not ${scammerHandle}. Kova stopped the fake listing before any buyer could get scammed.`}
                     </p>
 
                     {scamPreview.verdict.match && (
-                      <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-white/90 p-3.5 font-mono text-[11px] text-slate-800 sm:grid-cols-4">
-                        <div>
-                          <dt className="text-[10px] text-slate-400">DETECTION</dt>
-                          <dd className="font-bold text-red-700">
-                            {scamPreview.verdict.match.matchSource}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[10px] text-slate-400">SIMILARITY</dt>
-                          <dd className="font-bold">
-                            {scamPreview.verdict.match.similarityPercent}%
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[10px] text-slate-400">HAMMING DIST</dt>
-                          <dd className="font-bold">
-                            {scamPreview.verdict.match.hammingDistance} / 64 bits
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[10px] text-slate-400">TRUE OWNER</dt>
-                          <dd className="font-bold text-emerald-700">
-                            {scamPreview.verdict.match.proof.ownerLabel}
-                          </dd>
-                        </div>
-                      </dl>
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-[11px] font-semibold text-red-800 hover:underline">
+                          Show technical details
+                        </summary>
+                        <dl className="mt-2 grid grid-cols-2 gap-3 rounded-xl bg-white/90 p-3 font-mono text-[11px] text-slate-800 sm:grid-cols-4">
+                          <div>
+                            <dt className="text-[10px] text-slate-400">METHOD</dt>
+                            <dd className="font-bold text-red-700">
+                              {scamPreview.verdict.match.matchSource}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-slate-400">SIMILARITY</dt>
+                            <dd className="font-bold">
+                              {scamPreview.verdict.match.similarityPercent}%
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-slate-400">BIT DIFF</dt>
+                            <dd className="font-bold">
+                              {scamPreview.verdict.match.hammingDistance} / 64
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] text-slate-400">TRUE OWNER</dt>
+                            <dd className="font-bold text-emerald-700">
+                              {scamPreview.verdict.match.proof.ownerLabel}
+                            </dd>
+                          </div>
+                        </dl>
+                      </details>
                     )}
                   </div>
                 </div>
@@ -613,28 +616,25 @@ export function SellVerifyModal({
             </div>
           )}
 
-          {/* TAB 2: POST VERIFIED LISTING */}
+          {/* TAB 2: POST YOUR OWN ITEM */}
           {tab === "post" && (
             <form onSubmit={handlePublishVerifiedListing} className="space-y-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Sparkles className="h-4 w-4 text-emerald-600" />
-                  Live Seller Upload Pipeline (Verify Gate → Ed25519 Sign → Publish)
+                  How selling with Sahfee works
                 </div>
                 <p className="mt-1 text-emerald-900/85">
-                  Upload any photo from your device or snap one with your webcam.
-                  Kova screens it against Sahfee&apos;s pHash index first, then signs a
-                  clean self-verifying JPEG via{" "}
-                  <code className="font-mono font-semibold">POST /api/v1/proofs</code>{" "}
-                  and publishes it live with a real{" "}
-                  <code className="font-mono">&lt;sahfee-badge&gt;</code>.
+                  Upload any photo or snap one with your camera. Sahfee checks that
+                  nobody else already owns the photo, adds an invisible proof receipt
+                  (no ugly watermark!), and puts a green verified badge on your listing.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700">
-                    Item Title
+                    What are you selling?
                   </label>
                   <input
                     type="text"
@@ -682,7 +682,7 @@ export function SellVerifyModal({
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700">
-                      Seller Handle
+                      Your Username
                     </label>
                     <input
                       type="text"
@@ -712,7 +712,7 @@ export function SellVerifyModal({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                       >
                         <Camera className="h-4 w-4" />
-                        Capture Live Photo
+                        Take Photo
                       </button>
                       <button
                         type="button"
@@ -730,15 +730,16 @@ export function SellVerifyModal({
                   <div className="flex flex-col items-center gap-4 sm:flex-row">
                     <img
                       src={postImageDataUrl}
-                      alt="Listing upload preview"
+                      alt="Your item photo"
                       className="h-32 w-44 rounded-xl border border-slate-200 object-cover"
                     />
                     <div className="flex-1 space-y-2 text-xs">
                       <div className="font-bold text-slate-900">
-                        Photo Ready for Sahfee Signing
+                        Photo looks great!
                       </div>
-                      <div className="font-mono text-[11px] text-slate-600">
-                        Computed 64-bit DCT pHash: <strong>{postPHash}</strong>
+                      <div className="text-slate-600">
+                        Click the green button below to verify it with Sahfee and add
+                        your item to the store.
                       </div>
                       <button
                         type="button"
@@ -749,7 +750,7 @@ export function SellVerifyModal({
                         }}
                         className="text-xs font-semibold text-red-600 hover:underline"
                       >
-                        Choose different photo
+                        Pick a different photo
                       </button>
                     </div>
                   </div>
@@ -757,12 +758,12 @@ export function SellVerifyModal({
                   <div className="flex flex-col items-center justify-center gap-3 py-4 text-center">
                     <Upload className="h-7 w-7 text-slate-400" />
                     <div className="text-xs text-slate-600">
-                      Snap a live photo or upload any JPEG/PNG from your device
+                      Snap a live photo or pick any picture from your device
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
                         <ImagePlus className="h-3.5 w-3.5" />
-                        <span>Upload Photo</span>
+                        <span>Choose a Photo</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -779,7 +780,7 @@ export function SellVerifyModal({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                       >
                         <Camera className="h-3.5 w-3.5" />
-                        <span>Use Live Camera</span>
+                        <span>Use Camera</span>
                       </button>
                     </div>
                   </div>
@@ -790,7 +791,7 @@ export function SellVerifyModal({
                 <div className="rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-xs text-red-950">
                   <div className="flex items-center gap-2 font-extrabold text-red-700">
                     <ShieldAlert className="h-4 w-4" />
-                    LISTING REJECTED BY SAHFEE GATE: {postBlockedVerdict.headline}
+                    Post Blocked: {postBlockedVerdict.headline}
                   </div>
                   <p className="mt-1">{postBlockedVerdict.summary}</p>
                 </div>
@@ -810,27 +811,37 @@ export function SellVerifyModal({
                 <ShieldCheck className="h-4 w-4" />
                 <span>
                   {postSubmitting
-                    ? "Screening pHash & Signing Ed25519 Proof…"
-                    : "Verify, Sign & Publish to Kova"}
+                    ? "Verifying Photo & Posting…"
+                    : "Verify Photo & Post to Kova"}
                 </span>
               </button>
             </form>
           )}
 
-          {/* TAB 3: BUYER VERIFIER */}
+          {/* TAB 3: CHECK ANY PHOTO */}
           {tab === "verify" && (
             <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+                <div className="font-bold text-slate-900">
+                  Check if a seller&apos;s photo is real before sending money
+                </div>
+                <p className="mt-1">
+                  Upload any photo or screenshot — or tap one of the store items below
+                  — to instantly see who actually took the photo and whether it&apos;s safe.
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700">
-                    Proof ID, URL, or Item Title
+                    Search by item name or receipt code
                   </label>
                   <div className="mt-1 flex gap-2">
                     <input
                       type="text"
                       value={verifyQuery}
                       onChange={(e) => setVerifyQuery(e.target.value)}
-                      placeholder="e.g. shf_8f2a9c41 or MacBook"
+                      placeholder="e.g. MacBook, Sony, or Watch"
                       className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                     />
                     <button
@@ -839,36 +850,36 @@ export function SellVerifyModal({
                       disabled={verifyRunning}
                       className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
-                      Verify
+                      Check
                     </button>
                   </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700">
-                    Seller Claiming Photo (Optional)
+                    Seller&apos;s Username (Optional)
                   </label>
                   <input
                     type="text"
                     value={verifyClaimedSeller}
                     onChange={(e) => setVerifyClaimedSeller(e.target.value)}
-                    placeholder="@seller_handle"
+                    placeholder="e.g. @maya_studio"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Quick proof ID chips */}
+              {/* Friendly one-click examples */}
               {verifiedListings.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="font-semibold text-slate-500">Quick check:</span>
+                  <span className="font-semibold text-slate-500">Try checking:</span>
                   {verifiedListings.slice(0, 4).map((l) => (
                     <button
                       key={l.id}
                       type="button"
                       onClick={() => handleQueryVerify(l.proof!.proofId)}
-                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-slate-700 hover:border-emerald-400 hover:bg-emerald-50"
+                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 hover:border-emerald-400 hover:bg-emerald-50"
                     >
-                      {l.proof!.proofId}
+                      {l.title.split("—")[0].trim()}
                     </button>
                   ))}
                 </div>
@@ -878,10 +889,10 @@ export function SellVerifyModal({
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-5 text-center transition hover:border-emerald-400">
                 <Upload className="h-6 w-6 text-slate-400" />
                 <span className="text-xs font-semibold text-slate-700">
-                  Or drop/select any listing photo or downloaded Sahfee JPEG to verify
+                  Or upload any listing photo or screenshot from your device
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Checks invisible SAHFEE:v1 Ed25519 receipt first, then 64-bit pHash index
+                  Tip: Try saving a photo from any Kova item, then drop it right here!
                 </span>
                 <input
                   type="file"
@@ -908,7 +919,7 @@ export function SellVerifyModal({
                     {verifyImagePreview && (
                       <img
                         src={verifyImagePreview}
-                        alt="Verified upload"
+                        alt="Checked photo"
                         className="h-16 w-20 rounded-lg object-cover"
                       />
                     )}
@@ -923,14 +934,9 @@ export function SellVerifyModal({
                       </div>
                       <p className="mt-1 leading-relaxed">{verifyResult.summary}</p>
                       {verifyResult.match && (
-                        <div className="mt-2 flex flex-wrap gap-3 font-mono text-[11px] opacity-85">
-                          <span>Proof: {verifyResult.match.proof.proofId}</span>
-                          <span>Owner: {verifyResult.match.proof.ownerLabel}</span>
-                          <span>Source: {verifyResult.match.matchSource}</span>
-                          <span>
-                            Match: {verifyResult.match.similarityPercent}% (Hamming{" "}
-                            {verifyResult.match.hammingDistance}/64)
-                          </span>
+                        <div className="mt-2 flex flex-wrap gap-3 text-[11px] font-medium opacity-85">
+                          <span>Verified Owner: {verifyResult.match.proof.ownerLabel}</span>
+                          <span>Match: {verifyResult.match.similarityPercent}%</span>
                         </div>
                       )}
                     </div>

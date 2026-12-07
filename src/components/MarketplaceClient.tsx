@@ -5,12 +5,11 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   CheckCircle2,
-  Fingerprint,
+  Code2,
   Plus,
   Search,
   ShieldCheck,
   Sparkles,
-  Terminal,
 } from "lucide-react";
 import {
   CATEGORIES,
@@ -55,11 +54,6 @@ export function MarketplaceClient() {
     setTraces((prev) => [trace, ...prev].slice(0, 40));
   }, []);
 
-  /**
-   * Registers the demo catalog's real product JPEGs against the live Sahfee API
-   * (or local fallback if app.sahfee.tech is offline), computes real visual 64-bit DCT pHashes
-   * in the browser, and attaches real Ed25519-signed proofs + invisible JPEG receipts.
-   */
   const runCatalogSync = useCallback(async () => {
     try {
       const [healthRes, keysRes] = await Promise.all([
@@ -72,7 +66,6 @@ export function MarketplaceClient() {
       setKeySet(keysData.keySet as SahfeeKeySet);
       if (keysData.trace) pushTrace(keysData.trace);
 
-      // Register all sahfee_live and sahfee_stolen_demo items cleanly in parallel
       const synced = await Promise.all(
         INITIAL_CATALOG.map(async (item): Promise<MarketplaceListing> => {
           if (item.initialMode === "unverified") {
@@ -95,7 +88,7 @@ export function MarketplaceClient() {
                 ownerLabel: item.sellerHandle,
                 liveness: {
                   score: 98.7,
-                  method: "Kova Live Seller Capture",
+                  method: "Live Seller Photo",
                   screenCheckPassed: true,
                 },
               }),
@@ -107,7 +100,6 @@ export function MarketplaceClient() {
 
             let proof = createData.proof as PublicProofRecord;
 
-            // For the dedicated stolen-item demo listing, trigger real PATCH /api/v1/proofs/[id]
             if (
               item.initialMode === "sahfee_stolen_demo" &&
               proof.status !== "reported_stolen"
@@ -179,9 +171,7 @@ export function MarketplaceClient() {
   const handleProofUpdated = (listingId: string, updatedProof: PublicProofRecord) => {
     setListings((prev) =>
       prev.map((item) =>
-        item.id === listingId
-          ? { ...item, proof: updatedProof }
-          : item
+        item.id === listingId ? { ...item, proof: updatedProof } : item
       )
     );
     setBadgeRefreshKey((k) => k + 1);
@@ -206,12 +196,14 @@ export function MarketplaceClient() {
   const verifiedCount = listings.filter(
     (l) => l.proof && l.proof.status !== "reported_stolen"
   ).length;
-  const firstVerifiedProofId =
-    listings.find((l) => l.proof)?.proof?.proofId || "shf_8f2a9c41";
+  const firstVerifiedListing = listings.find(
+    (l) => l.proof && l.proof.status !== "reported_stolen"
+  );
+  const firstVerifiedProofId = firstVerifiedListing?.proof?.proofId || "shf_8f2a9c41";
 
   return (
     <div className="min-h-screen bg-[#fafaf9] text-slate-900">
-      {/* Slim dark demo ribbon */}
+      {/* Slim demo ribbon */}
       <DemoTopRibbon
         health={health}
         traceCount={traces.length}
@@ -236,11 +228,11 @@ export function MarketplaceClient() {
                   Kova
                 </span>
                 <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
-                  Sahfee Protected
+                  Protected by Sahfee
                 </span>
               </div>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                Verified Peer-to-Peer Tech, Cameras &amp; Watches
+                Buy &amp; sell phones, laptops, cameras &amp; watches safely
               </p>
             </div>
           </div>
@@ -256,7 +248,7 @@ export function MarketplaceClient() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search MacBooks, Sony cameras, watches, or shf_ proof ID…"
+                placeholder="Search laptops, cameras, watches, phones…"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-10 pr-4 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
               />
             </div>
@@ -270,7 +262,7 @@ export function MarketplaceClient() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100"
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Test Scam Catch</span>
+              <span>Test a Fake Post</span>
             </button>
 
             <button
@@ -279,42 +271,48 @@ export function MarketplaceClient() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sell Item</span>
+              <span>Sell an Item</span>
             </button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9">
-        {/* Interactive Hero Walkthrough Banner */}
+        {/* Friendly Plain-English Hero */}
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs">
           <div className="grid grid-cols-1 gap-6 p-6 lg:grid-cols-12 lg:items-center sm:p-8">
             <div className="lg:col-span-7">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Live Integration Walkthrough · High-Value P2P Tech</span>
+                <span>How Sahfee Protects Online Marketplaces</span>
               </div>
               <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">
-                Every high-ticket listing, cryptographically proven before you buy.
+                Know the seller really has the item — before you send money.
               </h1>
               <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Kova is a live demo marketplace showing how platforms integrate{" "}
-                <strong>Sahfee</strong> in an afternoon: drop-in{" "}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">
-                  &lt;sahfee-badge&gt;
-                </code>{" "}
-                widgets, upload-time 64-bit pHash scam blocking, offline Ed25519
-                JPEG verification, and single-use QR ownership transfers.
+                Online scammers steal real photos from other people&apos;s listings to
+                trick buyers into sending deposits. This sample store shows how{" "}
+                <strong>Sahfee</strong> fixes that: real seller photos get a green
+                badge, stolen screenshots get blocked automatically, and ownership
+                passes to the buyer with a simple QR code.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-2.5">
                 <button
                   type="button"
-                  onClick={() => openSellLab("scam", listings[0]?.id)}
+                  onClick={() => openSellLab("scam", firstVerifiedListing?.id)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
                 >
-                  <Fingerprint className="h-4 w-4" />
-                  <span>Watch Scammer Repost Get Blocked</span>
+                  <AlertTriangle className="h-4 w-4" />
+                  <span>Watch a Scammer Get Blocked</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSellLab("post")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Try Posting Your Own Photo</span>
                 </button>
                 <button
                   type="button"
@@ -322,68 +320,82 @@ export function MarketplaceClient() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
                 >
                   <Search className="h-4 w-4" />
-                  <span>Verify Any Screenshot</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInspectorOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-800 transition hover:bg-slate-200"
-                >
-                  <Terminal className="h-4 w-4 text-emerald-700" />
-                  <span>Inspect Live API Calls ({traces.length})</span>
+                  <span>Check a Photo</span>
                 </button>
               </div>
             </div>
 
-            {/* 3 Quick-Try Scenarios */}
+            {/* 3 Clickable Everyday Try-It Cards */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:col-span-5 lg:grid-cols-1">
-              {[
-                {
-                  icon: CheckCircle2,
-                  tone: "text-emerald-600 bg-emerald-50 border-emerald-200",
-                  title: "1. Offline Ed25519 Proof",
-                  desc: "Click any verified item → Verify Offline in WebCrypto (~2ms).",
-                },
-                {
-                  icon: AlertTriangle,
-                  tone: "text-red-600 bg-red-50 border-red-200",
-                  title: "2. EXIF-Stripped Scam Catch",
-                  desc: "Click Test Scam to crop & strip metadata — pHash blocks it.",
-                },
-                {
-                  icon: ArrowRightLeft,
-                  tone: "text-amber-600 bg-amber-50 border-amber-200",
-                  title: "3. Single-Use QR Custody",
-                  desc: "Simulate sale → scan/claim ownership & watch badge update.",
-                },
-              ].map((step) => {
-                const Icon = step.icon;
-                return (
-                  <div
-                    key={step.title}
-                    className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5"
-                  >
-                    <div
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${step.tone}`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        {step.title}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                        {step.desc}
-                      </p>
-                    </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (firstVerifiedListing) {
+                    setSelectedListingId(firstVerifiedListing.id);
+                  }
+                }}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/40"
+              >
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    1. Spot Real Photos
                   </div>
-                );
-              })}
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                    Green badge = seller snapped a live photo of the real item. Click
+                    here to inspect one.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSellLab("scam", firstVerifiedListing?.id)}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 text-left transition hover:border-red-300 hover:bg-red-50/40"
+              >
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-600">
+                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    2. Catch Stolen Screenshots
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                    Even if a scammer crops a photo, Sahfee recognizes it and stops
+                    the fake post. Try it now.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (firstVerifiedListing) {
+                    setSelectedListingId(firstVerifiedListing.id);
+                  }
+                }}
+                className="flex items-start gap-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
+              >
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-600">
+                  <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">
+                    3. Hand Over with a QR Code
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                    When an item sells, scan a one-time QR code to pass ownership to
+                    the new buyer.
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
         </section>
 
-        {/* Category Filter & Trust Toggle Bar */}
+        {/* Category Filter & Verified Toggle Bar */}
         <section className="mt-7 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {CATEGORIES.map((cat) => (
@@ -410,7 +422,7 @@ export function MarketplaceClient() {
                 onChange={(e) => setVerifiedOnly(e.target.checked)}
                 className="h-3.5 w-3.5 accent-emerald-600"
               />
-              <span>Sahfee Verified Only ({verifiedCount})</span>
+              <span>Show Verified Only ({verifiedCount})</span>
             </label>
           </div>
         </section>
@@ -434,7 +446,7 @@ export function MarketplaceClient() {
           ) : filteredListings.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
               <p className="text-sm font-bold text-slate-800">
-                No listings match your filters
+                No items match your search
               </p>
               <button
                 type="button"
@@ -445,7 +457,7 @@ export function MarketplaceClient() {
                 }}
                 className="mt-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
               >
-                Reset filters
+                Show all items
               </button>
             </div>
           ) : (
@@ -465,24 +477,21 @@ export function MarketplaceClient() {
           )}
         </section>
 
-        {/* Architecture Footer Callout */}
+        {/* Friendly Footer Callout */}
         <section className="mt-12 rounded-3xl border border-slate-200 bg-slate-950 p-6 text-white sm:p-8">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Build This Into Your Marketplace</span>
+                <span>Run a Marketplace or Classifieds Site?</span>
               </div>
               <h2 className="mt-2 text-xl font-extrabold sm:text-2xl">
-                2 lines of HTML for badges. One REST call to stop stolen-photo scams.
+                Add Sahfee to your site in minutes and stop fake photo scams.
               </h2>
               <p className="mt-2 text-xs leading-relaxed text-zinc-400 sm:text-sm">
-                This entire reference storefront uses the MIT-licensed{" "}
-                <code className="text-emerald-300">&lt;sahfee-badge&gt;</code> Web
-                Component, standard WebCrypto Ed25519 verification against{" "}
-                <code className="text-emerald-300">/.well-known/sahfee-keys.json</code>
-                , and Sahfee REST API v1 — with zero blockchain, zero watermarks, and
-                zero vendor lock-in.
+                Keep your sellers&apos; photos completely clean with zero ugly
+                watermarks, no crypto wallets, and no app downloads required for
+                buyers.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
@@ -491,8 +500,8 @@ export function MarketplaceClient() {
                 onClick={() => setInspectorOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-bold text-white transition hover:border-emerald-500/50"
               >
-                <Terminal className="h-4 w-4 text-emerald-400" />
-                <span>View Integration Code</span>
+                <Code2 className="h-4 w-4 text-emerald-400" />
+                <span>For Developers</span>
               </button>
               <a
                 href={`${health?.webUrl || "https://sahfee.tech"}/enterprise#pilot-form`}
@@ -500,7 +509,7 @@ export function MarketplaceClient() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-zinc-950 transition hover:bg-emerald-400"
               >
-                <span>Start a Marketplace Pilot</span>
+                <span>Bring Sahfee to Your Site</span>
               </a>
             </div>
           </div>

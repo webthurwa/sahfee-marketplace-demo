@@ -7,14 +7,14 @@ const DEMO_URL = (
 ).replace(/\/$/, "");
 
 export const metadata: Metadata = {
-  title: "Kova — Peer-to-Peer Tech & Gear Marketplace (Powered by Sahfee)",
+  title: "Kova — Safe Tech Marketplace Demo (Powered by Sahfee)",
   description:
-    "Interactive reference marketplace demonstrating live Sahfee Ed25519 photo proofs, 64-bit pHash stolen-photo interception, <sahfee-badge>, and single-use ownership transfer.",
+    "Try an interactive demo marketplace to see how Sahfee verifies real seller photos, blocks stolen screenshots, and transfers ownership with a simple QR code.",
   metadataBase: new URL(DEMO_URL),
   openGraph: {
-    title: "Kova Marketplace — Live Sahfee Integration Demo",
+    title: "Kova Marketplace — See How Sahfee Stops Photo Scams",
     description:
-      "See how a high-value P2P electronics & gear marketplace stops stolen-photo scams in milliseconds with Sahfee.",
+      "Browse verified tech listings, test a fake scammer repost, and pass item ownership with a QR code.",
     type: "website",
   },
 };
@@ -27,7 +27,6 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        {/* Real MIT-licensed <sahfee-badge> Web Component loaded from app.sahfee.tech (with automatic proxy fallback) */}
         <Script src="/api/sahfee/embed.js" strategy="afterInteractive" />
         {children}
       </body>

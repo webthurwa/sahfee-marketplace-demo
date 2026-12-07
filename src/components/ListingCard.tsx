@@ -72,7 +72,7 @@ export function ListingCard({
           </span>
           {listing.isUserCreated && (
             <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs">
-              Live Upload
+              Your Post
             </span>
           )}
         </div>
@@ -81,12 +81,12 @@ export function ListingCard({
         {isStolen ? (
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-red-600/95 px-3 py-1.5 text-xs font-bold tracking-wide text-white">
             <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>REPORTED STOLEN — LISTING FROZEN</span>
+            <span>REPORTED STOLEN — DO NOT BUY</span>
           </div>
         ) : isTransferred ? (
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-amber-500/95 px-3 py-1.5 text-xs font-bold text-slate-950">
             <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>CUSTODY TRANSFERRED TO {displaySeller}</span>
+            <span>SOLD · NOW OWNED BY {displaySeller}</span>
           </div>
         ) : savings > 100 ? (
           <div className="absolute right-3 top-3 rounded-full bg-slate-900/85 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
@@ -97,7 +97,7 @@ export function ListingCard({
 
       {/* Card body */}
       <div className="flex flex-1 flex-col p-4">
-        {/* Drop-in Sahfee badge row */}
+        {/* Sahfee Trust Badge */}
         <div className="mb-3 flex min-h-[34px] flex-wrap items-center justify-between gap-2">
           {hasProof && listing.proof ? (
             <SahfeeBadgeElement
@@ -110,13 +110,7 @@ export function ListingCard({
           ) : (
             <span className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
               <ShieldOff className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              <span>Unverified Photo</span>
-            </span>
-          )}
-
-          {hasProof && listing.proof && (
-            <span className="font-mono text-[10px] text-slate-400">
-              {listing.proof.proofId}
+              <span>Not Verified Yet</span>
             </span>
           )}
         </div>
@@ -145,7 +139,7 @@ export function ListingCard({
             ${listing.priceUsd.toLocaleString()}
           </span>
           <span className="text-xs text-slate-400 line-through">
-            ${listing.retailPriceUsd.toLocaleString()} MSRP
+            ${listing.retailPriceUsd.toLocaleString()} new
           </span>
         </div>
 
@@ -175,7 +169,7 @@ export function ListingCard({
                 : "bg-slate-900 text-white hover:bg-slate-800"
             }`}
           >
-            {isStolen ? "Inspect Stolen Alert" : "Inspect & Verify"}
+            {isStolen ? "See Stolen Warning" : "View Item"}
           </button>
 
           {hasProof && !isStolen && (
@@ -183,7 +177,7 @@ export function ListingCard({
               type="button"
               onClick={() => onTestScam(listing)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-red-300 hover:bg-red-50 hover:text-red-700"
-              title="Simulate a scammer cropping & reposting this photo without EXIF metadata"
+              title="See what happens if a scammer steals and reposts this photo"
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Test Scam</span>

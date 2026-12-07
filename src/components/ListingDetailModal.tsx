@@ -8,8 +8,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Download,
-  Fingerprint,
-  KeyRound,
   Lock,
   MapPin,
   QrCode,
@@ -105,6 +103,7 @@ export function ListingDetailModal({
 
   const proof = listing.proof;
   const isStolen = proof?.status === "reported_stolen";
+  const isTransferred = proof?.status === "transferred";
   const displaySeller = proof?.ownerLabel || listing.sellerHandle;
 
   const handleRunOfflineVerify = async () => {
@@ -121,10 +120,9 @@ export function ListingDetailModal({
 
       const pubKey = activeKeys?.keys?.[0];
       if (!pubKey) {
-        throw new Error("No Ed25519 public JWK available");
+        throw new Error("Could not load Sahfee verification key");
       }
 
-      // Inspect actual clean JPEG bytes for embedded SAHFEE:v1 COM receipt
       let embeddedProof = null;
       if (listing.selfVerifyingImageDataUrl) {
         const bytes = dataUrlToBytes(listing.selfVerifyingImageDataUrl);
@@ -153,7 +151,7 @@ export function ListingDetailModal({
         keyId: proof.signedProof.manifest.keyId,
         pHash: proof.pHashHex,
         sha256: proof.sha256,
-        error: err instanceof Error ? err.message : "Offline check failed",
+        error: err instanceof Error ? err.message : "Could not check photo right now",
       });
     } finally {
       setVerifyingOffline(false);
@@ -164,7 +162,7 @@ export function ListingDetailModal({
     const src = listing.selfVerifyingImageDataUrl || listing.imagePath;
     const a = document.createElement("a");
     a.href = src;
-    a.download = `${listing.id}-${proof?.proofId || "photo"}.jpg`;
+    a.download = `${listing.id}-verified-photo.jpg`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -185,7 +183,7 @@ export function ListingDetailModal({
         }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to generate transfer");
+      if (!res.ok) throw new Error(data.error || "Could not create QR code");
       if (data.trace) onTrace(data.trace);
 
       const qrDataUrl = await QRCode.toDataURL(data.claimUrl, {
@@ -200,7 +198,7 @@ export function ListingDetailModal({
       });
     } catch (err) {
       setTransferError(
-        err instanceof Error ? err.message : "Could not generate transfer link"
+        err instanceof Error ? err.message : "Could not create transfer QR code"
       );
     } finally {
       setCreatingTransfer(false);
@@ -223,17 +221,17 @@ export function ListingDetailModal({
         }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to claim custody");
+      if (!res.ok) throw new Error(data.error || "Could not claim item");
       if (data.trace) onTrace(data.trace);
 
       onProofUpdated(listing.id, data.proof as PublicProofRecord);
       setTransferClaim(null);
       setTransferSuccess(
-        `Custody transferred to ${data.proof.ownerLabel}. The single-use token is now burned and <sahfee-badge> updated live.`
+        `Done! Ownership just moved to ${data.proof.ownerLabel}. The QR code is now used up and the badge updated automatically.`
       );
     } catch (err) {
       setTransferError(
-        err instanceof Error ? err.message : "Failed to redeem claim"
+        err instanceof Error ? err.message : "Could not complete transfer"
       );
     } finally {
       setRedeeming(false);
@@ -254,12 +252,12 @@ export function ListingDetailModal({
         }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to report stolen");
+      if (!res.ok) throw new Error(data.error || "Could not flag item");
       if (data.trace) onTrace(data.trace);
       onProofUpdated(listing.id, data.proof as PublicProofRecord);
     } catch (err) {
       setSafetyError(
-        err instanceof Error ? err.message : "Failed to report stolen"
+        err instanceof Error ? err.message : "Could not mark item as stolen"
       );
     } finally {
       setReportingStolen(false);
@@ -279,20 +277,24 @@ export function ListingDetailModal({
       <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
         {/* Top bar */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
               {listing.category}
             </span>
             <span className="text-xs text-slate-400">·</span>
-            <span className="font-mono text-xs text-slate-500">
-              {proof ? proof.proofId : "Unverified Listing"}
+            <span className="text-xs font-medium text-slate-500">
+              {isStolen
+                ? "Blocked — Reported Stolen"
+                : proof
+                  ? "Protected by Sahfee"
+                  : "Standard Photo (Not Verified)"}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-xl p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
-            aria-label="Close listing modal"
+            aria-label="Close item details"
           >
             <X className="h-5 w-5" />
           </button>
@@ -300,7 +302,7 @@ export function ListingDetailModal({
 
         {/* Content */}
         <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
-          {/* Left column: photo + offline cryptographic verification */}
+          {/* Left column: photo + simple instant proof check */}
           <div className="border-b border-slate-200 bg-slate-50/70 p-5 lg:col-span-6 lg:border-b-0 lg:border-r sm:p-6">
             <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white">
               <img
@@ -311,7 +313,7 @@ export function ListingDetailModal({
               {isStolen && (
                 <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 bg-red-600 px-4 py-2 text-xs font-bold text-white">
                   <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                  REPORTED STOLEN BY VERIFIED OWNER — DO NOT BUY
+                  REPORTED STOLEN BY OWNER — DO NOT BUY
                 </div>
               )}
             </div>
@@ -323,13 +325,13 @@ export function ListingDetailModal({
                     type="button"
                     onClick={handleRunOfflineVerify}
                     disabled={verifyingOffline}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
                   >
-                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                     <span>
                       {verifyingOffline
-                        ? "Verifying Ed25519…"
-                        : "Verify Offline (WebCrypto Ed25519)"}
+                        ? "Checking Photo Proof…"
+                        : "Check Photo Proof Now"}
                     </span>
                   </button>
 
@@ -337,14 +339,14 @@ export function ListingDetailModal({
                     type="button"
                     onClick={handleDownloadSelfVerifyingJpeg}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-                    title="Download clean JPEG with invisible SAHFEE:v1 COM signature"
+                    title="Download this clean photo (it still keeps its invisible Sahfee proof inside!)"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Clean JPEG</span>
+                    <span>Save Photo</span>
                   </button>
                 </div>
 
-                {/* Offline cryptographic proof panel */}
+                {/* Friendly proof confirmation card */}
                 {offlineResult && (
                   <div
                     className={`rounded-2xl border p-4 text-xs ${
@@ -361,58 +363,72 @@ export function ListingDetailModal({
                           <ShieldAlert className="h-4 w-4 text-red-600" />
                         )}
                         {offlineResult.signatureValid
-                          ? "Ed25519 Signature Valid (Offline WebCrypto)"
-                          : "Signature Verification Failed"}
+                          ? "Real Seller Photo Confirmed"
+                          : "Photo Check Failed"}
                       </span>
-                      <span className="rounded-full bg-white/80 px-2 py-0.5 font-mono text-[11px] font-semibold">
-                        {offlineResult.latencyMs} ms
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold">
+                        Checked in {Math.max(1, Math.round(offlineResult.latencyMs))} ms
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed opacity-85">
+                    <p className="mt-1.5 text-xs leading-relaxed opacity-90">
                       {offlineResult.hasEmbeddedJpegReceipt
-                        ? "Extracted invisible SAHFEE:v1: receipt directly from this JPEG's COM marker (zero visible watermarks) and verified locally against /.well-known/sahfee-keys.json."
-                        : "Verified canonical manifest signature locally in your browser using public Ed25519 JWK from /.well-known/sahfee-keys.json."}
+                        ? `Sahfee checked the invisible digital receipt tucked inside this photo. It hasn't been edited or faked, and it belongs to ${displaySeller}.`
+                        : `Sahfee verified the original proof record for this photo right in your browser. Current verified owner: ${displaySeller}.`}
                     </p>
-                    <dl className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-white/80 p-2.5 font-mono text-[10px] text-slate-700">
-                      <div>
-                        <dt className="text-slate-400">KEY ID</dt>
-                        <dd className="truncate font-semibold">{offlineResult.keyId}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-slate-400">64-BIT DCT pHASH</dt>
-                        <dd className="font-semibold">{offlineResult.pHash}</dd>
-                      </div>
-                      <div className="col-span-2">
-                        <dt className="text-slate-400">SHA-256 DIGEST</dt>
-                        <dd className="truncate font-semibold">{offlineResult.sha256}</dd>
-                      </div>
-                    </dl>
+
+                    <details className="mt-2.5">
+                      <summary className="cursor-pointer text-[11px] font-semibold text-emerald-800 hover:underline">
+                        Show technical details
+                      </summary>
+                      <dl className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-white/80 p-2.5 font-mono text-[10px] text-slate-700">
+                        <div>
+                          <dt className="text-slate-400">PROOF ID</dt>
+                          <dd className="font-semibold">{proof.proofId}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-400">VISUAL FINGERPRINT</dt>
+                          <dd className="font-semibold">{offlineResult.pHash}</dd>
+                        </div>
+                        <div className="col-span-2">
+                          <dt className="text-slate-400">SIGNING KEY</dt>
+                          <dd className="truncate font-semibold">{offlineResult.keyId}</dd>
+                        </div>
+                      </dl>
+                    </details>
                   </div>
                 )}
 
-                {/* Quick metadata summary */}
+                {/* Plain-English trust summary */}
                 <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-center">
                   <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Liveness
+                      Live Camera
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-slate-900">
-                      {proof.liveness.score}%
+                    <div className="mt-0.5 text-xs font-bold text-emerald-700">
+                      Passed ({Math.round(proof.liveness.score)}%)
                     </div>
                   </div>
                   <div className="border-x border-slate-100">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      64-Bit pHash
+                      Status
                     </div>
-                    <div className="mt-0.5 font-mono text-xs font-bold text-slate-900">
-                      {proof.pHashHex.slice(0, 8)}…
+                    <div
+                      className={`mt-0.5 text-xs font-bold ${
+                        isStolen
+                          ? "text-red-600"
+                          : isTransferred
+                            ? "text-amber-600"
+                            : "text-slate-900"
+                      }`}
+                    >
+                      {isStolen ? "Stolen" : isTransferred ? "Transferred" : "Active"}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Transfers
+                      Past Transfers
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-slate-900">
+                    <div className="mt-0.5 text-xs font-bold text-slate-900">
                       {proof.transferCount}
                     </div>
                   </div>
@@ -422,18 +438,18 @@ export function ListingDetailModal({
               <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
                 <div className="flex items-center gap-2 font-bold">
                   <ShieldOff className="h-4 w-4 text-amber-600" />
-                  No Sahfee Live Photo Proof Attached
+                  This photo isn&apos;t verified yet
                 </div>
                 <p className="mt-1 leading-relaxed text-amber-800">
-                  This seller uploaded a standard gallery photo. Kova advises buyers
-                  not to send deposits until the seller completes a 5-second live
-                  Sahfee capture.
+                  The seller uploaded a regular photo from their gallery instead of
+                  taking a live Sahfee photo. Before paying, ask the seller to snap a
+                  5-second live photo so you know they really have the item.
                 </p>
               </div>
             )}
           </div>
 
-          {/* Right column: listing details & interactive lifecycle tabs */}
+          {/* Right column: listing details & simple interactive tabs */}
           <div className="flex flex-col p-5 lg:col-span-6 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {proof ? (
@@ -447,7 +463,7 @@ export function ListingDetailModal({
               ) : (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                   <ShieldOff className="h-3.5 w-3.5" />
-                  Unverified Upload
+                  Not Verified Yet
                 </span>
               )}
 
@@ -458,7 +474,7 @@ export function ListingDetailModal({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
                 >
-                  <span>Open on Sahfee</span>
+                  <span>View Receipt</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
               )}
@@ -485,8 +501,8 @@ export function ListingDetailModal({
               </span>
             </div>
 
-            {/* Interactive Sahfee tabs */}
-            <div className="mt-5 flex gap-1.5 border-b border-slate-200 pb-3">
+            {/* Plain-English tabs */}
+            <div className="mt-5 flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
               <button
                 type="button"
                 onClick={() => setActiveTab("overview")}
@@ -496,7 +512,7 @@ export function ListingDetailModal({
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
-                Buyer Overview
+                Item Details
               </button>
               {proof && (
                 <>
@@ -510,7 +526,7 @@ export function ListingDetailModal({
                     }`}
                   >
                     <QrCode className="h-3.5 w-3.5" />
-                    <span>Transfer Custody</span>
+                    <span>Hand Over to Buyer</span>
                   </button>
                   <button
                     type="button"
@@ -522,7 +538,7 @@ export function ListingDetailModal({
                     }`}
                   >
                     <ShieldAlert className="h-3.5 w-3.5" />
-                    <span>Trust & Safety</span>
+                    <span>Report Stolen</span>
                   </button>
                 </>
               )}
@@ -547,12 +563,12 @@ export function ListingDetailModal({
                     ))}
                   </div>
 
-                  {/* Seller & Custody Card */}
+                  {/* Seller Card */}
                   <div className="rounded-2xl border border-slate-200 p-4">
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                          Verified Current Custodian
+                          Current Verified Owner
                         </div>
                         <div className="mt-0.5 flex items-center gap-2 text-sm font-bold text-slate-900">
                           <span>{displaySeller}</span>
@@ -571,7 +587,7 @@ export function ListingDetailModal({
                     {proof && proof.transferHistory.length > 0 && (
                       <div className="mt-3 border-t border-slate-100 pt-3">
                         <div className="text-[11px] font-semibold text-slate-500">
-                          Verified Custody Chain
+                          Ownership History
                         </div>
                         <ul className="mt-1.5 space-y-1 text-xs text-slate-700">
                           {proof.transferHistory.map((h, i) => (
@@ -580,10 +596,10 @@ export function ListingDetailModal({
                               className="flex items-center justify-between rounded-lg bg-amber-50/70 px-2.5 py-1.5"
                             >
                               <span>
-                                <strong>{h.fromLabel}</strong> →{" "}
+                                Passed from <strong>{h.fromLabel}</strong> to{" "}
                                 <strong>{h.toLabel}</strong>
                               </span>
-                              <span className="font-mono text-[10px] text-slate-500">
+                              <span className="text-[10px] text-slate-500">
                                 {new Date(h.transferredAt).toLocaleTimeString()}
                               </span>
                             </li>
@@ -598,7 +614,7 @@ export function ListingDetailModal({
                     {isStolen ? (
                       <div className="flex w-full items-center gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800">
                         <Lock className="h-4 w-4 shrink-0" />
-                        Checkout disabled by Kova Trust &amp; Safety — Sahfee proof is flagged reported_stolen.
+                        Buying is locked because the owner reported this item stolen.
                       </div>
                     ) : (
                       <>
@@ -609,7 +625,7 @@ export function ListingDetailModal({
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white transition hover:bg-slate-800"
                           >
                             <ArrowRightLeft className="h-4 w-4" />
-                            <span>Simulate Purchase &amp; QR Custody Transfer</span>
+                            <span>Try Buying &amp; Scanning QR Handover</span>
                           </button>
                         )}
                         {proof && (
@@ -622,7 +638,7 @@ export function ListingDetailModal({
                             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700 transition hover:bg-red-100"
                           >
                             <AlertTriangle className="h-4 w-4" />
-                            <span>Try Stealing Photo</span>
+                            <span>Test Fake Repost</span>
                           </button>
                         )}
                       </>
@@ -636,16 +652,13 @@ export function ListingDetailModal({
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
                     <div className="flex items-center gap-1.5 font-bold">
                       <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                      Single-Use Ownership Transfer (Zero Blockchain)
+                      How handing over an item works
                     </div>
                     <p className="mt-1 leading-relaxed text-emerald-900/85">
-                      When an item sells on Kova, the seller mints a single-use
-                      expiring transfer link via{" "}
-                      <code className="font-mono font-semibold">
-                        POST /api/v1/proofs/{proof.proofId}/transfer
-                      </code>
-                      . Once the buyer claims it, custody moves atomically and the
-                      seller&apos;s secret is rotated.
+                      When you sell this item, tap the button below to show a
+                      one-time QR code. The buyer scans it at pickup so the verified
+                      photo now belongs to them — and the old seller can never reuse
+                      it to scam someone else.
                     </p>
                   </div>
 
@@ -671,10 +684,10 @@ export function ListingDetailModal({
                       <QrCode className="h-4 w-4" />
                       <span>
                         {creatingTransfer
-                          ? "Minting Single-Use Transfer Token…"
+                          ? "Creating QR Code…"
                           : isStolen
-                            ? "Blocked — Stolen Items Cannot Be Transferred"
-                            : "Step 1: Generate Single-Use QR Transfer"}
+                            ? "Blocked — Stolen items cannot be handed over"
+                            : "Step 1: Show Seller's Handover QR Code"}
                       </span>
                     </button>
                   ) : (
@@ -682,28 +695,25 @@ export function ListingDetailModal({
                       <div className="flex flex-col items-center gap-4 sm:flex-row">
                         <img
                           src={transferClaim.qrDataUrl}
-                          alt="Sahfee ownership transfer QR code"
+                          alt="One-time handover QR code"
                           className="h-36 w-36 rounded-xl border border-slate-200 bg-white p-2"
                         />
                         <div className="min-w-0 flex-1 space-y-2.5 text-xs">
                           <div className="font-bold text-slate-900">
-                            Single-Use Transfer Ready
+                            Ready for the buyer!
                           </div>
                           <p className="text-slate-600">
-                            At pickup or delivery, the buyer scans this QR code or
-                            redeems the token inside Kova:
+                            In real life, the buyer scans this QR code with their
+                            phone. Try pretending to be the buyer below:
                           </p>
-                          <div className="truncate rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-700">
-                            {transferClaim.claimUrl}
-                          </div>
 
                           <div className="flex flex-col gap-2 pt-1 sm:flex-row">
                             <input
                               type="text"
                               value={buyerHandle}
                               onChange={(e) => setBuyerHandle(e.target.value)}
-                              placeholder="@buyer_handle"
-                              aria-label="Buyer handle"
+                              placeholder="Buyer name (e.g. @jordan)"
+                              aria-label="Buyer username"
                               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none"
                             />
                             <button
@@ -714,7 +724,9 @@ export function ListingDetailModal({
                             >
                               <ArrowRightLeft className="h-3.5 w-3.5" />
                               <span>
-                                {redeeming ? "Claiming…" : "Step 2: Claim as Buyer"}
+                                {redeeming
+                                  ? "Claiming…"
+                                  : "Step 2: Claim as Buyer"}
                               </span>
                             </button>
                           </div>
@@ -730,17 +742,13 @@ export function ListingDetailModal({
                   <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4 text-xs text-red-950">
                     <div className="flex items-center gap-1.5 font-bold">
                       <ShieldAlert className="h-4 w-4 text-red-600" />
-                      Global Stolen-Item Kill Switch
+                      Instant Stolen-Item Alert
                     </div>
                     <p className="mt-1 leading-relaxed text-red-900/85">
-                      If a verified owner reports this item lost or stolen via{" "}
-                      <code className="font-mono font-semibold">
-                        PATCH /api/v1/proofs/{proof.proofId}
-                      </code>
-                      , every embedded{" "}
-                      <code className="font-mono">&lt;sahfee-badge&gt;</code> across
-                      partner marketplaces turns red immediately and pHash lookups
-                      block resale attempts.
+                      If an item is ever lost or stolen, the real owner can flip one
+                      switch. Every badge turns red across the marketplace, checkout
+                      locks, and anyone who tries to repost the photo gets stopped
+                      automatically.
                     </p>
                   </div>
 
@@ -753,9 +761,8 @@ export function ListingDetailModal({
                   {isStolen ? (
                     <div className="space-y-3">
                       <div className="rounded-xl border border-red-300 bg-red-100/70 p-3.5 text-xs font-semibold text-red-900">
-                        Status is currently <code>reported_stolen</code>. Try running
-                        a scammer repost test to watch Sahfee block even cropped
-                        screenshots of this stolen item!
+                        This item is now marked stolen! Try reposting a cropped
+                        screenshot of it below to watch Sahfee block the thief.
                       </div>
                       <button
                         type="button"
@@ -765,8 +772,8 @@ export function ListingDetailModal({
                         }}
                         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white hover:bg-slate-800"
                       >
-                        <Fingerprint className="h-4 w-4" />
-                        <span>Test Reposting This Stolen Item Photo</span>
+                        <AlertTriangle className="h-4 w-4" />
+                        <span>Try Reposting This Stolen Item</span>
                       </button>
                     </div>
                   ) : (
@@ -779,8 +786,8 @@ export function ListingDetailModal({
                       <ShieldAlert className="h-4 w-4" />
                       <span>
                         {reportingStolen
-                          ? "Flagging Across Sahfee Registry…"
-                          : "Simulate Owner Reporting This Item Stolen"}
+                          ? "Turning On Stolen Alert…"
+                          : "Try Marking This Item as Stolen"}
                       </span>
                     </button>
                   )}
