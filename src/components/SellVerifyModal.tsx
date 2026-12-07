@@ -3,13 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Camera,
   CheckCircle2,
   ImagePlus,
-  Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -35,6 +34,8 @@ interface SellVerifyModalProps {
   listings: MarketplaceListing[];
   onClose: () => void;
   onListingPublished: (listing: MarketplaceListing) => void;
+  onScamCaughtStepComplete?: (listingId: string) => void;
+  onProceedToHandover?: (listingId: string) => void;
   onTrace: (trace: SahfeeApiTrace) => void;
 }
 
@@ -45,6 +46,8 @@ export function SellVerifyModal({
   listings,
   onClose,
   onListingPublished,
+  onScamCaughtStepComplete,
+  onProceedToHandover,
   onTrace,
 }: SellVerifyModalProps) {
   const [tab, setTab] = useState<SellModalTab>(initialTab);
@@ -136,13 +139,21 @@ export function SellVerifyModal({
       const data = await res.json();
       if (data.trace) onTrace(data.trace);
 
+      const verdict = data.result as VerifyResult;
       setScamPreview({
         originalSrc,
         strippedDataUrl: attack.jpegDataUrl,
         strippedPHash: attack.pHash.hex,
         hasEmbeddedMetadata: attack.hasEmbeddedMetadata,
-        verdict: data.result as VerifyResult,
+        verdict,
       });
+      if (
+        verdict.verdict === "stolen_or_reused" ||
+        verdict.verdict === "reported_stolen" ||
+        verdict.verdict === "in_transit"
+      ) {
+        onScamCaughtStepComplete?.(selectedScamTarget.id);
+      }
     } catch (err) {
       setScamPreview(null);
       setPostError(
@@ -381,66 +392,32 @@ export function SellVerifyModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
+      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+        {/* Clean focused single-purpose header */}
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
           <div>
-            <h2 className="text-base font-extrabold text-slate-950 sm:text-lg">
-              Try Sahfee Yourself
+            <h2 className="text-base font-bold text-slate-950 sm:text-lg">
+              {tab === "scam"
+                ? "Watch a Stolen Screenshot Get Blocked"
+                : tab === "post"
+                  ? "Sell an Item on Kova"
+                  : "Check Any Listing Photo"}
             </h2>
-            <p className="text-xs text-slate-500">
-              See how scammers get caught, post your own verified listing, or check any photo.
+            <p className="mt-0.5 text-xs text-slate-500">
+              {tab === "scam"
+                ? "Simulate a scammer cropping a real photo and trying to repost it."
+                : tab === "post"
+                  ? "Upload or snap a live photo. Sahfee checks it automatically at upload."
+                  : "Upload a screenshot or pick a store item to see who really owns the photo."}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
             aria-label="Close"
           >
             <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Simple 3-tab selector */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3 sm:px-6">
-          <button
-            type="button"
-            onClick={() => setTab("scam")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              tab === "scam"
-                ? "bg-red-600 text-white shadow-xs"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>1. Catch a Scammer</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab("post")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              tab === "post"
-                ? "bg-emerald-600 text-white shadow-xs"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-            }`}
-          >
-            <ImagePlus className="h-3.5 w-3.5" />
-            <span>2. Post an Item</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab("verify")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              tab === "verify"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-            <span>3. Check Any Photo</span>
           </button>
         </div>
 
@@ -566,7 +543,26 @@ export function SellVerifyModal({
                           Blocked! Sahfee Caught the Stolen Photo
                         </span>
                       </div>
-                      {scamPreview.verdict.match && (
+                      {onProceedToHandover && selectedScamTarget && (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-red-200/80 pt-3">
+                        <span className="text-[11px] font-medium text-red-900/80">
+                          Ready for the final step?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onProceedToHandover(selectedScamTarget.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <span>Next: Try Courier Handover</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {scamPreview.verdict.match && (
                         <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
                           {scamPreview.verdict.match.similarityPercent}% visual match
                         </span>
@@ -577,6 +573,25 @@ export function SellVerifyModal({
                         ? `This item was reported stolen by ${scamPreview.verdict.match?.proof.ownerLabel}. Kova blocked the listing immediately.`
                         : `Even though the screenshot erased all hidden photo data, Sahfee recognized this picture as belonging to ${scamPreview.verdict.match?.proof.ownerLabel || "another seller"} — not ${scammerHandle}. Kova stopped the fake listing before any buyer could get scammed.`}
                     </p>
+
+                    {onProceedToHandover && selectedScamTarget && (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-red-200/80 pt-3">
+                        <span className="text-[11px] font-medium text-red-900/80">
+                          Ready for the final step?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onProceedToHandover(selectedScamTarget.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <span>Next: Try Courier Handover</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
 
                     {scamPreview.verdict.match && (
                       <details className="mt-3">
@@ -621,10 +636,7 @@ export function SellVerifyModal({
           {tab === "post" && (
             <form onSubmit={handlePublishVerifiedListing} className="space-y-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Sparkles className="h-4 w-4 text-emerald-600" />
-                  How selling with Sahfee works
-                </div>
+                <div className="font-bold">How selling with Sahfee works</div>
                 <p className="mt-1 text-emerald-900/85">
                   Upload any photo or snap one with your camera. Sahfee checks that
                   nobody else already owns the photo, tucks an invisible proof
@@ -947,6 +959,39 @@ export function SellVerifyModal({
               )}
             </div>
           )}
+        </div>
+        {/* Quiet bottom switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3 text-xs text-slate-500">
+          <span>Switch task:</span>
+          <div className="flex gap-3">
+            {tab !== "scam" && (
+              <button
+                type="button"
+                onClick={() => setTab("scam")}
+                className="font-medium text-slate-700 hover:text-slate-950"
+              >
+                Test Scam Catch
+              </button>
+            )}
+            {tab !== "post" && (
+              <button
+                type="button"
+                onClick={() => setTab("post")}
+                className="font-medium text-slate-700 hover:text-slate-950"
+              >
+                Sell an Item
+              </button>
+            )}
+            {tab !== "verify" && (
+              <button
+                type="button"
+                onClick={() => setTab("verify")}
+                className="font-medium text-slate-700 hover:text-slate-950"
+              >
+                Check Any Photo
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
