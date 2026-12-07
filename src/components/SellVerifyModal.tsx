@@ -274,7 +274,8 @@ export function SellVerifyModal({
       const gateVerdict = gateData.result as VerifyResult;
       if (
         gateVerdict.verdict === "stolen_or_reused" ||
-        gateVerdict.verdict === "reported_stolen"
+        gateVerdict.verdict === "reported_stolen" ||
+        gateVerdict.verdict === "in_transit"
       ) {
         setPostBlockedVerdict(gateVerdict);
         setPostSubmitting(false);

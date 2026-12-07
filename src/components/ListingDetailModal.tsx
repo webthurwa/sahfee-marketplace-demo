@@ -8,14 +8,18 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Download,
+  KeyRound,
   Lock,
   MapPin,
+  PackageCheck,
   QrCode,
+  RotateCcw,
   SearchCheck,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
   Star,
+  Truck,
   X,
 } from "lucide-react";
 import type { MarketplaceListing } from "@/lib/catalog";
@@ -67,15 +71,23 @@ export function ListingDetailModal({
   );
   const [verifyingOffline, setVerifyingOffline] = useState(false);
 
-  // Ownership transfer state
+  // Ownership handover state (supports Courier PIN, Marketplace Auto-Release, and In-Person QR)
+  const [handoverMode, setHandoverMode] = useState<
+    "courier_pin" | "marketplace_auto" | "in_person_qr"
+  >("courier_pin");
+  const [carrierName, setCarrierName] = useState("Local Courier / DHL");
   const [creatingTransfer, setCreatingTransfer] = useState(false);
   const [transferClaim, setTransferClaim] = useState<{
     claim: TransferClaim;
     claimUrl: string;
     qrDataUrl: string;
+    deliveryPin?: string;
+    handoverMode: "courier_pin" | "marketplace_auto" | "in_person_qr";
   } | null>(null);
   const [buyerHandle, setBuyerHandle] = useState("@jordan_buys");
+  const [enteredPin, setEnteredPin] = useState("");
   const [redeeming, setRedeeming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferSuccess, setTransferSuccess] = useState<string | null>(null);
 
@@ -97,6 +109,7 @@ export function ListingDetailModal({
 
   const proof = listing.proof;
   const isStolen = proof?.status === "reported_stolen";
+  const isInTransit = proof?.status === "in_transit";
   const isTransferred = proof?.status === "transferred";
   const displaySeller = proof?.ownerLabel || listing.sellerHandle;
 
@@ -167,18 +180,39 @@ export function ListingDetailModal({
     setCreatingTransfer(true);
     setTransferError(null);
     setTransferSuccess(null);
+    setEnteredPin("");
     try {
+      const isDelivery = handoverMode !== "in_person_qr";
+      const requirePin = handoverMode === "courier_pin";
+      const trackingRef = isDelivery
+        ? `TRK-${Math.floor(100000 + Math.random() * 900000)}`
+        : undefined;
+
       const res = await fetch(
         `/api/sahfee/proofs/${encodeURIComponent(proof.proofId)}/transfer`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ttlHours: 48 }),
+          body: JSON.stringify({
+            ttlHours: isDelivery ? 168 : 48,
+            mode: isDelivery ? "delivery" : "in_person",
+            requirePin,
+            carrierName: isDelivery
+              ? handoverMode === "marketplace_auto"
+                ? "DHL Express (Marketplace Tracking)"
+                : carrierName.trim() || "Local Courier"
+              : undefined,
+            trackingRef,
+            buyerHint: buyerHandle.trim() || "@jordan_buys",
+          }),
         }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create QR code");
+      if (!res.ok) throw new Error(data.error || "Could not start handover");
       if (data.trace) onTrace(data.trace);
+      if (data.proof) {
+        onProofUpdated(listing.id, data.proof as PublicProofRecord);
+      }
 
       const qrDataUrl = await QRCode.toDataURL(data.claimUrl, {
         width: 220,
@@ -189,10 +223,12 @@ export function ListingDetailModal({
         claim: data.claim,
         claimUrl: data.claimUrl,
         qrDataUrl,
+        deliveryPin: data.deliveryPin,
+        handoverMode,
       });
     } catch (err) {
       setTransferError(
-        err instanceof Error ? err.message : "Could not create transfer QR code"
+        err instanceof Error ? err.message : "Could not start handover"
       );
     } finally {
       setCreatingTransfer(false);
@@ -211,17 +247,26 @@ export function ListingDetailModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             buyerLabel: buyerHandle.trim() || "@jordan_buys",
+            ...(transferClaim.claim.pinRequired
+              ? { deliveryPin: enteredPin.trim() }
+              : {}),
           }),
         }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not claim item");
+      if (!res.ok) throw new Error(data.error || "Could not complete handover");
       if (data.trace) onTrace(data.trace);
 
       onProofUpdated(listing.id, data.proof as PublicProofRecord);
+      const modeUsed = transferClaim.handoverMode;
       setTransferClaim(null);
+      setEnteredPin("");
       setTransferSuccess(
-        `Done! Ownership just moved to ${data.proof.ownerLabel}. The one-time QR code is now used up and every future photo check will show the new owner.`
+        modeUsed === "courier_pin"
+          ? `Confirmed! Buyer's 6-digit PIN matched. Ownership moved to ${data.proof.ownerLabel} and the PIN is now permanently burned.`
+          : modeUsed === "marketplace_auto"
+            ? `Carrier marked parcel delivered! Kova automatically transferred ownership to ${data.proof.ownerLabel} with zero extra steps.`
+            : `Done! Ownership just moved to ${data.proof.ownerLabel}. The one-time QR code is now used up.`
       );
     } catch (err) {
       setTransferError(
@@ -229,6 +274,38 @@ export function ListingDetailModal({
       );
     } finally {
       setRedeeming(false);
+    }
+  };
+
+  const handleCancelDelivery = async () => {
+    if (!transferClaim || !proof) return;
+    setCancelling(true);
+    setTransferError(null);
+    try {
+      const res = await fetch(
+        `/api/sahfee/claims/${encodeURIComponent(transferClaim.claim.token)}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ proofId: proof.proofId }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not cancel delivery");
+      if (data.trace) onTrace(data.trace);
+      if (data.proof) {
+        onProofUpdated(listing.id, data.proof as PublicProofRecord);
+      }
+      setTransferClaim(null);
+      setTransferSuccess(
+        "Delivery cancelled — item unlocked back to Active so the seller can relist it."
+      );
+    } catch (err) {
+      setTransferError(
+        err instanceof Error ? err.message : "Could not cancel delivery"
+      );
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -410,12 +487,20 @@ export function ListingDetailModal({
                       className={`mt-0.5 text-xs font-bold ${
                         isStolen
                           ? "text-red-600"
-                          : isTransferred
-                            ? "text-amber-600"
-                            : "text-slate-900"
+                          : isInTransit
+                            ? "text-sky-600"
+                            : isTransferred
+                              ? "text-amber-600"
+                              : "text-slate-900"
                       }`}
                     >
-                      {isStolen ? "Stolen" : isTransferred ? "Transferred" : "Active"}
+                      {isStolen
+                        ? "Stolen"
+                        : isInTransit
+                          ? "In Transit"
+                          : isTransferred
+                            ? "Transferred"
+                            : "Active"}
                     </div>
                   </div>
                   <div>
@@ -629,7 +714,7 @@ export function ListingDetailModal({
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white transition hover:bg-slate-800"
                           >
                             <ArrowRightLeft className="h-4 w-4" />
-                            <span>Try Buying &amp; Scanning QR Handover</span>
+                            <span>Try Courier Delivery or QR Handover</span>
                           </button>
                         )}
                         {proof && (
@@ -653,16 +738,78 @@ export function ListingDetailModal({
 
               {activeTab === "transfer" && proof && (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
+                  {/* Handover method selector */}
+                  {!transferClaim && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {[
+                        {
+                          id: "courier_pin" as const,
+                          icon: Truck,
+                          title: "Courier + 6-Digit PIN",
+                          desc: "Works with any rider or courier (no app needed)",
+                        },
+                        {
+                          id: "marketplace_auto" as const,
+                          icon: PackageCheck,
+                          title: "Shipped (Auto)",
+                          desc: "Marketplace auto-transfers when carrier delivers",
+                        },
+                        {
+                          id: "in_person_qr" as const,
+                          icon: QrCode,
+                          title: "In-Person QR",
+                          desc: "Buyer scans QR at local meetup",
+                        },
+                      ].map((opt) => {
+                        const Icon = opt.icon;
+                        const active = handoverMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setHandoverMode(opt.id);
+                              setTransferError(null);
+                              setTransferSuccess(null);
+                            }}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              active
+                                ? "border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/30"
+                                : "border-slate-200 bg-white hover:bg-slate-50"
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 ${
+                                active ? "text-emerald-600" : "text-slate-500"
+                              }`}
+                            />
+                            <div className="mt-1.5 text-xs font-bold text-slate-900">
+                              {opt.title}
+                            </div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                              {opt.desc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950">
                     <div className="flex items-center gap-1.5 font-bold">
                       <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                      How handing over an item works
+                      {handoverMode === "courier_pin"
+                        ? "Third-Party Courier Delivery (Like Uber / Amazon PIN)"
+                        : handoverMode === "marketplace_auto"
+                          ? "Shipped Order Auto-Handover (Escrow / Carrier Webhook)"
+                          : "In-Person Meetup QR Handover"}
                     </div>
                     <p className="mt-1 leading-relaxed text-emerald-900/85">
-                      When you sell this item, tap the button below to show a
-                      one-time QR code. The buyer scans it at pickup so the verified
-                      photo now belongs to them — and the old seller can never reuse
-                      it to scam someone else.
+                      {handoverMode === "courier_pin"
+                        ? "When the seller hands the package to a courier, Sahfee locks the item In Transit so it can't be double-sold, and sends a secret 6-digit PIN privately to the buyer. When the courier arrives, the buyer inspects the item and shares the PIN to finish handover."
+                        : handoverMode === "marketplace_auto"
+                          ? "When an order ships via DHL/FedEx/UPS, Kova locks the item In Transit. The moment the carrier reports Delivered and escrow releases, Kova completes the Sahfee transfer automatically—zero extra steps."
+                          : "At an in-person meetup, the seller shows a one-time QR code. The buyer scans it and ownership moves immediately."}
                     </p>
                   </div>
 
@@ -679,21 +826,172 @@ export function ListingDetailModal({
                   )}
 
                   {!transferClaim ? (
-                    <button
-                      type="button"
-                      onClick={handleCreateTransfer}
-                      disabled={creatingTransfer || isStolen}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      <QrCode className="h-4 w-4" />
-                      <span>
-                        {creatingTransfer
-                          ? "Creating QR Code…"
-                          : isStolen
-                            ? "Blocked — Stolen items cannot be handed over"
-                            : "Step 1: Show Seller's Handover QR Code"}
-                      </span>
-                    </button>
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600">
+                            Buyer Username
+                          </label>
+                          <input
+                            type="text"
+                            value={buyerHandle}
+                            onChange={(e) => setBuyerHandle(e.target.value)}
+                            placeholder="@jordan_buys"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none"
+                          />
+                        </div>
+                        {handoverMode === "courier_pin" && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600">
+                              Courier / Rider
+                            </label>
+                            <input
+                              type="text"
+                              value={carrierName}
+                              onChange={(e) => setCarrierName(e.target.value)}
+                              placeholder="e.g. Uber Package / Fargo / Rider"
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCreateTransfer}
+                        disabled={creatingTransfer || isStolen}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {handoverMode === "in_person_qr" ? (
+                          <QrCode className="h-4 w-4" />
+                        ) : (
+                          <Truck className="h-4 w-4" />
+                        )}
+                        <span>
+                          {creatingTransfer
+                            ? "Locking Item & Preparing Handover…"
+                            : isStolen
+                              ? "Blocked — Stolen items cannot be handed over"
+                              : handoverMode === "courier_pin"
+                                ? "Step 1: Hand to Courier (Lock In Transit & Issue Buyer PIN)"
+                                : handoverMode === "marketplace_auto"
+                                  ? "Step 1: Ship Order (Lock In Transit via Carrier)"
+                                  : "Step 1: Show Seller's One-Time QR Code"}
+                        </span>
+                      </button>
+                    </div>
+                  ) : transferClaim.handoverMode === "courier_pin" ? (
+                    <div className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/60 p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-sky-900">
+                          <Truck className="h-4 w-4 text-sky-600" />
+                          Item Locked In Transit ({transferClaim.claim.carrierName})
+                        </span>
+                        <span className="font-mono text-[11px] text-sky-700">
+                          {transferClaim.claim.trackingRef}
+                        </span>
+                      </div>
+
+                      {/* Simulated private buyer SMS / app notification */}
+                      <div className="rounded-xl border border-emerald-300 bg-white p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800">
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Sent Privately to Buyer ({buyerHandle}) Only:
+                          </span>
+                          <span className="rounded-lg bg-slate-950 px-2.5 py-1 font-mono text-sm font-extrabold tracking-widest text-emerald-400">
+                            {transferClaim.deliveryPin}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          Neither the seller nor the courier knows this PIN. Sahfee stores only a salted hash and locks after 5 wrong guesses.
+                        </p>
+                      </div>
+
+                      {/* Courier confirmation input */}
+                      <div className="space-y-2 pt-1">
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          Step 2 (At Delivery): Courier enters buyer&apos;s 6-digit PIN
+                        </label>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={enteredPin}
+                            onChange={(e) => setEnteredPin(e.target.value)}
+                            placeholder="Enter 6-digit PIN (try wrong PIN too!)"
+                            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs font-semibold tracking-widest text-slate-900 focus:border-emerald-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleRedeemClaim}
+                            disabled={redeeming || enteredPin.trim().length < 6}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>
+                              {redeeming ? "Checking PIN…" : "Confirm Delivery"}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-sky-200/80 pt-2.5 text-[11px]">
+                        <span className="text-slate-600">
+                          Package refused or returned undelivered?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCancelDelivery}
+                          disabled={cancelling}
+                          className="inline-flex items-center gap-1 font-semibold text-red-700 hover:underline disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{cancelling ? "Unlocking…" : "Cancel & Unlock Item"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : transferClaim.handoverMode === "marketplace_auto" ? (
+                    <div className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/60 p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-sky-900">
+                          <PackageCheck className="h-4 w-4 text-sky-600" />
+                          Shipped · Locked In Transit
+                        </span>
+                        <span className="font-mono text-[11px] text-sky-700">
+                          {transferClaim.claim.carrierName} · {transferClaim.claim.trackingRef}
+                        </span>
+                      </div>
+                      <p className="text-slate-700">
+                        Kova is listening to carrier delivery tracking. While in
+                        transit, nobody can repost this photo on another listing.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRedeemClaim}
+                          disabled={redeeming}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          <PackageCheck className="h-4 w-4 text-emerald-400" />
+                          <span>
+                            {redeeming
+                              ? "Processing Carrier Webhook…"
+                              : `Step 2: Simulate Carrier "Delivered" Webhook → Auto-Transfer to ${buyerHandle}`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelDelivery}
+                          disabled={cancelling}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Returned</span>
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                       <div className="flex flex-col items-center gap-4 sm:flex-row">
@@ -704,10 +1002,10 @@ export function ListingDetailModal({
                         />
                         <div className="min-w-0 flex-1 space-y-2.5 text-xs">
                           <div className="font-bold text-slate-900">
-                            Ready for the buyer!
+                            Ready for in-person pickup!
                           </div>
                           <p className="text-slate-600">
-                            In real life, the buyer scans this QR code with their
+                            At pickup, the buyer scans this QR code with their
                             phone. Try pretending to be the buyer below:
                           </p>
 

@@ -15,6 +15,7 @@ import type {
   SahfeeKeySet,
   SignedProof,
   TransferClaim,
+  TransferMode,
   VerifyResult,
 } from "./types";
 import {
@@ -32,12 +33,16 @@ interface StoredFallbackProof extends PublicProofRecord {
   ownerSecretHash: string;
 }
 
+interface StoredFallbackClaim extends TransferClaim {
+  deliveryPinHash?: string;
+}
+
 interface FallbackState {
   privateKey: crypto.KeyObject;
   publicKey: crypto.KeyObject;
   publicJwk: SahfeeJwk;
   proofs: Map<string, StoredFallbackProof>;
-  claims: Map<string, TransferClaim>;
+  claims: Map<string, StoredFallbackClaim>;
   /** Maps proofId -> ownerSecret for demo marketplace server actions (both live and fallback) */
   marketplaceOwnerSecrets: Map<string, string>;
 }
@@ -81,6 +86,34 @@ export function getRememberedOwnerSecret(proofId: string): string | undefined {
 
 function hashSecret(secret: string): string {
   return crypto.createHash("sha256").update(secret).digest("hex");
+}
+
+function generateDeliveryPin(): string {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function hashDeliveryPin(token: string, pin: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`sahfee-pin:v1:${token}:${pin.trim()}`)
+    .digest("hex");
+}
+
+function verifyDeliveryPinHash(
+  token: string,
+  pin: string,
+  expectedHash: string
+): boolean {
+  const actual = Buffer.from(hashDeliveryPin(token, pin), "hex");
+  const expected = Buffer.from(expectedHash, "hex");
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function toPublicClaim(claim: StoredFallbackClaim): TransferClaim {
+  const { deliveryPinHash: _omit, ...pub } = claim;
+  void _omit;
+  return pub;
 }
 
 function generateShortId(prefix: string): string {
@@ -330,6 +363,23 @@ export function fallbackVerify(params: {
       };
     }
 
+    if (record.status === "in_transit") {
+      return {
+        verdict: "in_transit",
+        headline: "Item In Transit — Not Available For Sale",
+        summary: `"${record.itemTitle}" is locked in transit for an active delivery handover. Do not buy this item from another listing.`,
+        queryPHash,
+        match: {
+          proof: publicProof,
+          matchSource,
+          signatureValid,
+          similarityPercent,
+          hammingDistance,
+          sellerMismatch,
+        },
+      };
+    }
+
     if (sellerMismatch) {
       return {
         verdict: "stolen_or_reused",
@@ -442,8 +492,18 @@ export function fallbackCreateTransfer(params: {
   proofId: string;
   ownerSecret: string;
   ttlHours?: number;
+  mode?: TransferMode;
+  requirePin?: boolean;
+  carrierName?: string;
+  trackingRef?: string;
+  buyerHint?: string;
   issuerOrigin: string;
-}): { claim: TransferClaim; claimUrl: string } {
+}): {
+  claim: TransferClaim;
+  claimUrl: string;
+  proof: PublicProofRecord;
+  deliveryPin?: string;
+} {
   const state = getFallbackState();
   const record = state.proofs.get(params.proofId);
   if (!record) throw new Error("Proof not found.");
@@ -455,38 +515,90 @@ export function fallbackCreateTransfer(params: {
   }
 
   const now = new Date();
-  const ttlHours = Math.min(168, Math.max(1, params.ttlHours ?? 48));
+  const mode: TransferMode = params.mode === "delivery" ? "delivery" : "in_person";
+  const pinRequired = mode === "delivery" ? params.requirePin !== false : Boolean(params.requirePin);
+  const ttlHours = Math.min(336, Math.max(1, params.ttlHours ?? (mode === "delivery" ? 168 : 48)));
   const token = `${record.proofId}-${crypto.randomBytes(12).toString("base64url")}`;
-  const claim: TransferClaim = {
+
+  let deliveryPin: string | undefined;
+  let deliveryPinHash: string | undefined;
+  if (pinRequired) {
+    deliveryPin = generateDeliveryPin();
+    deliveryPinHash = hashDeliveryPin(token, deliveryPin);
+  }
+
+  const claim: StoredFallbackClaim = {
     token,
     proofId: record.proofId,
     itemTitle: record.itemTitle,
     imageUrl: record.imageUrl,
     sellerLabel: record.ownerLabel,
+    mode,
+    pinRequired,
+    deliveryPinHash,
+    failedAttempts: 0,
+    maxAttempts: 5,
+    carrierName: params.carrierName,
+    trackingRef: params.trackingRef,
+    buyerHint: params.buyerHint,
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + ttlHours * 3600 * 1000).toISOString(),
   };
+
+  let updatedRecord = record;
+  if (mode === "delivery") {
+    updatedRecord = { ...record, status: "in_transit" };
+    state.proofs.set(record.proofId, updatedRecord);
+  }
+
   state.claims.set(token, claim);
 
   return {
-    claim,
+    claim: toPublicClaim(claim),
     claimUrl: `${params.issuerOrigin}/claim/${token}`,
+    proof: toPublic(updatedRecord),
+    ...(deliveryPin ? { deliveryPin } : {}),
   };
 }
 
 export function fallbackRedeemClaim(params: {
   token: string;
   buyerLabel?: string;
+  deliveryPin?: string;
 }): { proof: PublicProofRecord; newOwnerSecret: string } {
   const state = getFallbackState();
   const claim = state.claims.get(params.token);
   if (!claim) {
     throw new Error("This transfer link is invalid, already used, or expired.");
   }
+
+  if (claim.pinRequired && claim.deliveryPinHash) {
+    const maxAttempts = claim.maxAttempts ?? 5;
+    const failed = claim.failedAttempts ?? 0;
+    if (failed >= maxAttempts) {
+      state.claims.delete(params.token);
+      throw new Error("Delivery PIN locked after 5 failed attempts.");
+    }
+    const pin = (params.deliveryPin || "").trim();
+    if (!/^\d{6}$/.test(pin) || !verifyDeliveryPinHash(claim.token, pin, claim.deliveryPinHash)) {
+      const nextFailed = failed + 1;
+      if (nextFailed >= maxAttempts) {
+        state.claims.delete(params.token);
+        throw new Error("Incorrect delivery PIN. Transfer locked after 5 failed attempts.");
+      }
+      state.claims.set(params.token, { ...claim, failedAttempts: nextFailed });
+      throw new Error(
+        `Incorrect 6-digit delivery PIN. ${maxAttempts - nextFailed} attempt(s) remaining.`
+      );
+    }
+  }
+
   const record = state.proofs.get(claim.proofId);
   if (!record) throw new Error("Associated proof record was not found.");
 
-  const newBuyerLabel = (params.buyerLabel || "Verified Buyer").trim().slice(0, 80);
+  const newBuyerLabel = (params.buyerLabel || claim.buyerHint || "Verified Buyer")
+    .trim()
+    .slice(0, 80);
   const newOwnerSecret = crypto.randomBytes(24).toString("base64url");
   const updated: StoredFallbackProof = {
     ...record,
@@ -501,6 +613,9 @@ export function fallbackRedeemClaim(params: {
         fromLabel: record.ownerLabel,
         toLabel: newBuyerLabel,
         transferredAt: new Date().toISOString(),
+        mode: claim.mode,
+        carrierName: claim.carrierName,
+        trackingRef: claim.trackingRef,
       },
     ],
   };
@@ -513,6 +628,26 @@ export function fallbackRedeemClaim(params: {
     proof: toPublic(updated),
     newOwnerSecret,
   };
+}
+
+export function fallbackCancelTransfer(params: {
+  token: string;
+  ownerSecret: string;
+}): { proof: PublicProofRecord; cancelled: true } {
+  const state = getFallbackState();
+  const claim = state.claims.get(params.token);
+  if (!claim) throw new Error("Pending transfer not found.");
+  const record = state.proofs.get(claim.proofId);
+  if (!record) throw new Error("Associated proof record not found.");
+  if (hashSecret(params.ownerSecret) !== record.ownerSecretHash) {
+    throw new Error("Only the current verified owner can cancel a pending delivery.");
+  }
+
+  state.claims.delete(params.token);
+  const updated: StoredFallbackProof =
+    record.status === "in_transit" ? { ...record, status: "verified" } : record;
+  state.proofs.set(record.proofId, updated);
+  return { proof: toPublic(updated), cancelled: true };
 }
 
 export function fallbackReportStolen(params: {

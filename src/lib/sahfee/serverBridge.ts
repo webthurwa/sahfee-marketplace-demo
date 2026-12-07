@@ -16,9 +16,11 @@ import type {
   SahfeeHealthStatus,
   SahfeeKeySet,
   TransferClaim,
+  TransferMode,
   VerifyResult,
 } from "./types";
 import {
+  fallbackCancelTransfer,
   fallbackCreateProof,
   fallbackCreateTransfer,
   fallbackGetProof,
@@ -504,25 +506,62 @@ export async function verifySahfeeInput(input: {
 
 export async function createSahfeeTransfer(
   proofId: string,
-  ttlHours = 48
-): Promise<{ claim: TransferClaim; claimUrl: string; trace: SahfeeApiTrace }> {
+  options?: {
+    ttlHours?: number;
+    mode?: TransferMode;
+    requirePin?: boolean;
+    carrierName?: string;
+    trackingRef?: string;
+    buyerHint?: string;
+  }
+): Promise<{
+  claim: TransferClaim;
+  claimUrl: string;
+  proof?: PublicProofRecord;
+  deliveryPin?: string;
+  trace: SahfeeApiTrace;
+}> {
   const start = Date.now();
   const ownerSecret = getRememberedOwnerSecret(proofId);
   if (!ownerSecret) {
     throw new Error(
-      "Seller control secret is only held for proofs created in this demo session. Click 'Re-sync Demo Proofs' to create a fresh proof."
+      "Seller control secret is only held for proofs created in this demo session. Click 'Reset Demo' to refresh."
     );
   }
+
+  const mode: TransferMode = options?.mode === "delivery" ? "delivery" : "in_person";
+  const requirePin =
+    mode === "delivery" ? options?.requirePin !== false : Boolean(options?.requirePin);
+  const ttlHours = options?.ttlHours ?? (mode === "delivery" ? 168 : 48);
 
   const upstreamUrl = `${SAHFEE_API_URL}/api/v1/proofs/${encodeURIComponent(
     proofId
   )}/transfer`;
 
+  const bodyPayload = {
+    ownerSecret,
+    ttlHours,
+    mode,
+    requirePin,
+    carrierName: options?.carrierName,
+    trackingRef: options?.trackingRef,
+    buyerHint: options?.buyerHint,
+  };
+
+  const requestPreview = {
+    ownerSecret: "[server-managed secret]",
+    mode,
+    requirePin,
+    ...(options?.carrierName ? { carrierName: options.carrierName } : {}),
+    ...(options?.trackingRef ? { trackingRef: options.trackingRef } : {}),
+    ttlHours,
+  };
+
   try {
     const res = await fetchWithTimeout(upstreamUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ownerSecret, ttlHours }),
+      body: JSON.stringify(bodyPayload),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -531,6 +570,8 @@ export async function createSahfeeTransfer(
     return {
       claim: data.claim as TransferClaim,
       claimUrl: data.claimUrl as string,
+      proof: data.proof as PublicProofRecord | undefined,
+      deliveryPin: data.deliveryPin as string | undefined,
       trace: {
         id: makeTraceId(),
         timestamp: new Date().toISOString(),
@@ -540,12 +581,19 @@ export async function createSahfeeTransfer(
         status: res.status,
         latencyMs: Date.now() - start,
         mode: "live",
-        summary: `Generated single-use ownership transfer token for ${proofId}`,
-        requestBody: { ownerSecret: "[server-managed secret]", ttlHours },
+        summary:
+          mode === "delivery"
+            ? `Locked ${proofId} in_transit (${requirePin ? "6-digit buyer PIN hashed server-side" : "marketplace auto-release"})`
+            : `Generated single-use QR transfer token for ${proofId}`,
+        requestBody: requestPreview,
         responseBody: {
           token: data.claim.token,
-          claimUrl: data.claimUrl,
-          expiresAt: data.claim.expiresAt,
+          mode: data.claim.mode,
+          pinRequired: data.claim.pinRequired,
+          proofStatus: data.proof?.status,
+          deliveryPin: data.deliveryPin
+            ? "[returned once to marketplace -> sent privately to buyer]"
+            : undefined,
         },
       },
     };
@@ -558,11 +606,18 @@ export async function createSahfeeTransfer(
       proofId,
       ownerSecret,
       ttlHours,
+      mode,
+      requirePin,
+      carrierName: options?.carrierName,
+      trackingRef: options?.trackingRef,
+      buyerHint: options?.buyerHint,
       issuerOrigin: SAHFEE_API_URL,
     });
     return {
       claim: created.claim,
       claimUrl: created.claimUrl,
+      proof: created.proof,
+      deliveryPin: created.deliveryPin,
       trace: {
         id: makeTraceId(),
         timestamp: new Date().toISOString(),
@@ -572,12 +627,19 @@ export async function createSahfeeTransfer(
         status: 201,
         latencyMs: Date.now() - start,
         mode: "fallback",
-        summary: `Generated single-use ownership transfer token for ${proofId} (fallback)`,
-        requestBody: { ownerSecret: "[server-managed secret]", ttlHours },
+        summary:
+          mode === "delivery"
+            ? `Locked ${proofId} in_transit (${requirePin ? "6-digit buyer PIN hashed server-side" : "marketplace auto-release"})`
+            : `Generated single-use QR transfer token for ${proofId}`,
+        requestBody: requestPreview,
         responseBody: {
           token: created.claim.token,
-          claimUrl: created.claimUrl,
-          expiresAt: created.claim.expiresAt,
+          mode: created.claim.mode,
+          pinRequired: created.claim.pinRequired,
+          proofStatus: created.proof.status,
+          deliveryPin: created.deliveryPin
+            ? "[returned once to marketplace -> sent privately to buyer]"
+            : undefined,
         },
       },
     };
@@ -586,7 +648,8 @@ export async function createSahfeeTransfer(
 
 export async function redeemSahfeeClaim(
   token: string,
-  buyerLabel: string
+  buyerLabel: string,
+  deliveryPin?: string
 ): Promise<{ proof: PublicProofRecord; trace: SahfeeApiTrace }> {
   const start = Date.now();
   const upstreamUrl = `${SAHFEE_API_URL}/api/v1/claims/${encodeURIComponent(token)}`;
@@ -595,7 +658,7 @@ export async function redeemSahfeeClaim(
     const res = await fetchWithTimeout(upstreamUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ buyerLabel }),
+      body: JSON.stringify({ buyerLabel, deliveryPin }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Upstream HTTP ${res.status}`);
@@ -613,8 +676,11 @@ export async function redeemSahfeeClaim(
         status: res.status,
         latencyMs: Date.now() - start,
         mode: "live",
-        summary: `Custody transferred to ${data.proof.ownerLabel} (transfer #${data.proof.transferCount})`,
-        requestBody: { buyerLabel },
+        summary: `Ownership transferred to ${data.proof.ownerLabel} (transfer #${data.proof.transferCount})`,
+        requestBody: {
+          buyerLabel,
+          ...(deliveryPin ? { deliveryPin: "••••••" } : {}),
+        },
         responseBody: {
           proofId: data.proof.proofId,
           status: data.proof.status,
@@ -625,10 +691,10 @@ export async function redeemSahfeeClaim(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("expired") || msg.includes("already used")) {
+    if (msg.includes("expired") || msg.includes("already used") || msg.includes("PIN")) {
       throw err;
     }
-    const redeemed = fallbackRedeemClaim({ token, buyerLabel });
+    const redeemed = fallbackRedeemClaim({ token, buyerLabel, deliveryPin });
     return {
       proof: redeemed.proof,
       trace: {
@@ -640,13 +706,79 @@ export async function redeemSahfeeClaim(
         status: 200,
         latencyMs: Date.now() - start,
         mode: "fallback",
-        summary: `Custody transferred to ${redeemed.proof.ownerLabel} (transfer #${redeemed.proof.transferCount})`,
-        requestBody: { buyerLabel },
+        summary: `Ownership transferred to ${redeemed.proof.ownerLabel} (transfer #${redeemed.proof.transferCount})`,
+        requestBody: {
+          buyerLabel,
+          ...(deliveryPin ? { deliveryPin: "••••••" } : {}),
+        },
         responseBody: {
           proofId: redeemed.proof.proofId,
           status: redeemed.proof.status,
           ownerLabel: redeemed.proof.ownerLabel,
           transferCount: redeemed.proof.transferCount,
+        },
+      },
+    };
+  }
+}
+
+export async function cancelSahfeeTransfer(
+  proofId: string,
+  token: string
+): Promise<{ proof: PublicProofRecord; trace: SahfeeApiTrace }> {
+  const start = Date.now();
+  const ownerSecret = getRememberedOwnerSecret(proofId);
+  if (!ownerSecret) {
+    throw new Error("Seller control secret unavailable for this session.");
+  }
+
+  const upstreamUrl = `${SAHFEE_API_URL}/api/v1/claims/${encodeURIComponent(token)}`;
+
+  try {
+    const res = await fetchWithTimeout(upstreamUrl, {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        "x-sahfee-owner-secret": ownerSecret,
+      },
+      body: JSON.stringify({ ownerSecret }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Upstream HTTP ${res.status}`);
+    return {
+      proof: data.proof as PublicProofRecord,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "DELETE",
+        endpoint: `/api/v1/claims/${token.slice(0, 18)}…`,
+        upstreamUrl,
+        status: res.status,
+        latencyMs: Date.now() - start,
+        mode: "live",
+        summary: `Cancelled undelivered in_transit handover and unlocked ${proofId}`,
+        responseBody: { proofId: data.proof.proofId, status: data.proof.status },
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("Only the current")) throw err;
+    const cancelled = fallbackCancelTransfer({ token, ownerSecret });
+    return {
+      proof: cancelled.proof,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "DELETE",
+        endpoint: `/api/v1/claims/${token.slice(0, 18)}…`,
+        upstreamUrl,
+        status: 200,
+        latencyMs: Date.now() - start,
+        mode: "fallback",
+        summary: `Cancelled undelivered in_transit handover and unlocked ${proofId}`,
+        responseBody: {
+          proofId: cancelled.proof.proofId,
+          status: cancelled.proof.status,
         },
       },
     };

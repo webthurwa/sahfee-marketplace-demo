@@ -3,7 +3,9 @@
  * Matches OpenAPI 3.1 contract at https://app.sahfee.tech/api/v1
  */
 
-export type ProofStatus = "verified" | "transferred" | "reported_stolen";
+export type ProofStatus = "verified" | "in_transit" | "transferred" | "reported_stolen";
+
+export type TransferMode = "in_person" | "delivery";
 
 export interface LivenessSummary {
   score: number;
@@ -34,6 +36,9 @@ export interface TransferHistoryEntry {
   fromLabel: string;
   toLabel: string;
   transferredAt: string;
+  mode?: TransferMode;
+  carrierName?: string;
+  trackingRef?: string;
 }
 
 export interface PublicProofRecord {
@@ -60,12 +65,20 @@ export interface TransferClaim {
   itemTitle: string;
   imageUrl: string;
   sellerLabel: string;
+  mode: TransferMode;
+  pinRequired: boolean;
+  failedAttempts?: number;
+  maxAttempts?: number;
+  carrierName?: string;
+  trackingRef?: string;
+  buyerHint?: string;
   expiresAt: string;
   createdAt: string;
 }
 
 export type VerifyVerdict =
   | "authentic"
+  | "in_transit"
   | "stolen_or_reused"
   | "reported_stolen"
   | "unverified";
@@ -107,7 +120,7 @@ export type SahfeeMode = "live" | "fallback";
 export interface SahfeeApiTrace {
   id: string;
   timestamp: string;
-  method: "GET" | "POST" | "PATCH";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   endpoint: string;
   upstreamUrl: string;
   status: number;

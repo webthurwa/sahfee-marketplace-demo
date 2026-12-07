@@ -375,11 +375,11 @@ export function MarketplaceClient() {
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-900">
-                    3. Hand Over with a QR Code
+                    3. Hand Over In Person or by Courier
                   </div>
                   <p className="mt-0.5 text-[11px] leading-snug text-slate-600">
-                    When an item sells, scan a one-time QR code to pass ownership to
-                    the new buyer.
+                    Lock items In Transit while shipping, confirm delivery with a
+                    6-digit buyer PIN or auto-webhook, or scan a QR at pickup.
                   </p>
                 </div>
               </button>

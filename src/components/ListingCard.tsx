@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   ShieldOff,
   Star,
+  Truck,
 } from "lucide-react";
 import type { MarketplaceListing } from "@/lib/catalog";
 
@@ -25,6 +26,7 @@ export function ListingCard({
 }: ListingCardProps) {
   const status = listing.proof?.status;
   const isStolen = status === "reported_stolen";
+  const isInTransit = status === "in_transit";
   const isTransferred = status === "transferred";
   const hasProof = Boolean(listing.proof?.proofId);
   const savings = Math.max(0, listing.retailPriceUsd - listing.priceUsd);
@@ -77,6 +79,11 @@ export function ListingCard({
             <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
             <span>BLOCKED · REPORTED STOLEN</span>
           </div>
+        ) : isInTransit ? (
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-sky-600/95 px-3 py-1.5 text-xs font-bold tracking-wide text-white">
+            <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>IN TRANSIT · LOCKED FOR DELIVERY</span>
+          </div>
         ) : isTransferred ? (
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-amber-500/95 px-3 py-1.5 text-xs font-bold text-slate-950">
             <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -97,6 +104,11 @@ export function ListingCard({
             <span className="inline-flex items-center gap-1.5 font-semibold text-red-700">
               <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Owner reported stolen · Buying locked</span>
+            </span>
+          ) : isInTransit ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-sky-700">
+              <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>With courier · Locked against double-selling</span>
             </span>
           ) : hasProof ? (
             <button
