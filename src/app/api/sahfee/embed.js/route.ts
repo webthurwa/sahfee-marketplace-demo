@@ -120,7 +120,7 @@ export async function GET() {
     const timer = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(`${SAHFEE_API_URL}/embed.js`, {
       signal: controller.signal,
-      cache: "no-store",
+      next: { revalidate: 300 },
     });
     clearTimeout(timer);
     if (res.ok) {
@@ -129,7 +129,7 @@ export async function GET() {
         status: 200,
         headers: {
           "Content-Type": "application/javascript; charset=utf-8",
-          "Cache-Control": "no-store",
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=600",
           "X-Sahfee-Widget-Source": "live",
         },
       });
