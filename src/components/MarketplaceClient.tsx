@@ -95,6 +95,7 @@ export function MarketplaceClient() {
                 imageDataUrl: jpegDataUrl,
                 pHashHex: pHash.hex,
                 ownerLabel: item.sellerHandle,
+                privacyMode: "hash_only",
                 liveness: {
                   score: 98.7,
                   method: "Live Seller Photo",

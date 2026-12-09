@@ -39,7 +39,7 @@ export function DemoTopRibbon({
           </span>
 
           <span className="hidden text-zinc-300 md:inline">
-            A sample shopping site showing how Sahfee stops photo scams in real life
+            A sample shopping site showing how Sahfee stops photo scams—without storing your photos
           </span>
 
           <span

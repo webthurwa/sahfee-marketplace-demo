@@ -302,6 +302,7 @@ export function SellVerifyModal({
           imageDataUrl: postImageDataUrl,
           pHashHex: postPHash || undefined,
           ownerLabel: seller,
+          privacyMode: "hash_only",
           liveness: {
             score: 99.1,
             method: "Live Seller Photo",

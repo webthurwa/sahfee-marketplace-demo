@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
       imageDataUrl: body.imageDataUrl,
       pHashHex: typeof body.pHashHex === "string" ? body.pHashHex : undefined,
       ownerLabel: typeof body.ownerLabel === "string" ? body.ownerLabel : undefined,
+      privacyMode: "hash_only",
       liveness: body.liveness,
     });
 

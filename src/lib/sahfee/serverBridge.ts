@@ -168,6 +168,7 @@ export async function createSahfeeProof(input: {
   imageDataUrl: string;
   pHashHex?: string;
   ownerLabel?: string;
+  privacyMode?: "hash_only" | "standard";
   liveness?: Partial<LivenessSummary>;
 }): Promise<{
   proof: PublicProofRecord;
@@ -178,19 +179,24 @@ export async function createSahfeeProof(input: {
 }> {
   const start = Date.now();
   const upstreamUrl = `${SAHFEE_API_URL}/api/v1/proofs`;
+  const payload = {
+    ...input,
+    privacyMode: input.privacyMode || "hash_only",
+  };
   const requestPreview = {
-    itemTitle: input.itemTitle,
-    ownerLabel: input.ownerLabel,
-    pHashHex: input.pHashHex,
-    imageDataUrl: `[JPEG base64 · ${Math.round(input.imageDataUrl.length / 1024)} KB]`,
-    liveness: input.liveness,
+    itemTitle: payload.itemTitle,
+    ownerLabel: payload.ownerLabel,
+    privacyMode: payload.privacyMode,
+    pHashHex: payload.pHashHex,
+    imageDataUrl: `[JPEG base64 · ${Math.round(payload.imageDataUrl.length / 1024)} KB]`,
+    liveness: payload.liveness,
   };
 
   try {
     const res = await fetchWithTimeout(upstreamUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
 
