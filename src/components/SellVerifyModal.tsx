@@ -648,26 +648,8 @@ export function SellVerifyModal({
                           Blocked! Sahfee Caught the Stolen Photo
                         </span>
                       </div>
-                      {onProceedToHandover && selectedScamTarget && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-red-200/80 pt-3">
-                        <span className="text-[11px] font-medium text-red-900/80">
-                          Ready for the final step?
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onProceedToHandover(selectedScamTarget.id);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                        >
-                          <span>Next: Try Courier Handover</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
 
-                    {scamPreview.verdict.match && (
+                      {scamPreview.verdict.match && (
                         <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
                           {scamPreview.verdict.match.similarityPercent}% visual match
                         </span>

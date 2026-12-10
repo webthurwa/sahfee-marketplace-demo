@@ -61,7 +61,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
     listedAgo: "18m ago",
     serialMasked: "C02X•••9K4M",
     description:
-      "Upgrading to a desktop Mac. Zero scratches on the screen or body, comes with the original box and MagSafe charger. Photo was snapped live with Sahfee right before posting.",
+      "Upgrading to a desktop Mac. Zero scratches on the screen or body, comes with the original box and MagSafe charger. Photo was captured live with the Sahfee app right before posting.",
     specs: [
       "Apple M4 Max Chip",
       "48GB Memory",
@@ -196,7 +196,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
     listedAgo: "6h ago",
     serialMasked: "Not Provided",
     description:
-      "This example shows a normal photo uploaded from a phone gallery without Sahfee. Buyers immediately see it isn't verified yet and know to ask for a 5-second live photo before paying.",
+      "This example shows a normal photo uploaded from a phone gallery without Sahfee. Buyers immediately see it isn't verified yet and know to ask for a Sahfee verification link before paying.",
     specs: [
       "2TB Storage",
       "Pro Controller Included",
