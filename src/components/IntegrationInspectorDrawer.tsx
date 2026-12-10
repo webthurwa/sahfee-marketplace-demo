@@ -72,6 +72,20 @@ if (verdict === "stolen_or_reused" || verdict === "reported_stolen") {
   return Response.json({ blocked: true, match }, { status: 403 });
 }`;
 
+  const qrHandoffSnippet = `// Desktop-to-phone QR handoff for unverified desktop uploads
+const res = await fetch("${apiBase}/api/v1/sessions", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    itemTitle: listing.title,
+    ownerLabel: currentUser.handle,
+    marketplaceName: "Kova",
+    pendingPhotos: [{ pHashHex: clientComputedPHashHex }],
+  }),
+});
+const { session, deepLinkUrl } = await res.json();
+// Render deepLinkUrl as a QR code; poll GET /api/v1/sessions/\${session.sessionId}`;
+
   const offlineVerifySnippet = `import { extractProofFromJpeg, verifyProofOffline } from "@sahfee/sdk";
 
 const { keys } = await fetch("${apiBase}/.well-known/sahfee-keys.json").then(r => r.json());
@@ -267,14 +281,20 @@ const isValid = embedded ? await verifyProofOffline(embedded, keys[0]) : false;`
                   code: uploadGateSnippet,
                 },
                 {
+                  key: "handoff",
+                  title: "2. Cross-Device Desktop-to-Phone QR Handoff (REST API v1)",
+                  desc: "Lets desktop sellers verify unverified gallery photos with 1 live shot in the Sahfee Android app—zero browser webcam spoofing.",
+                  code: qrHandoffSnippet,
+                },
+                {
                   key: "offline",
-                  title: "2. One-Tap Offline Ed25519 Verification (@sahfee/sdk)",
+                  title: "3. One-Tap Offline Ed25519 Verification (@sahfee/sdk)",
                   desc: "Extracts the invisible SAHFEE:v1: receipt from clean photos (zero badges stamped on images) and verifies via WebCrypto.",
                   code: offlineVerifySnippet,
                 },
                 {
                   key: "widget",
-                  title: "3. Optional Tap-to-Verify Control (@sahfee/widget)",
+                  title: "4. Optional Tap-to-Verify Control (@sahfee/widget)",
                   desc: "Always render outside the photo frame so sellers cannot Photoshop a fake badge onto an image.",
                   code: widgetSnippet,
                 },

@@ -141,3 +141,33 @@ export interface SahfeeHealthStatus {
   reason?: string;
   checkedAt: string;
 }
+
+export type CaptureSessionStatus = "pending" | "completed" | "expired";
+
+export interface CaptureSessionPendingPhoto {
+  pHashHex: string;
+  sha256?: string;
+  label?: string;
+}
+
+export interface CaptureSession {
+  sessionId: string;
+  itemTitle: string;
+  ownerLabel: string;
+  marketplaceName?: string;
+  pendingPhotos: CaptureSessionPendingPhoto[];
+  status: CaptureSessionStatus;
+  createdAt: string;
+  expiresAt: string;
+  completedAt?: string;
+  masterProofId?: string;
+  attachedProofIds?: string[];
+  proofUrl?: string;
+  masterProof?: PublicProofRecord;
+  attachedProofs?: PublicProofRecord[];
+  matchSummary?: {
+    matchedCount: number;
+    rejectedCount: number;
+    averageSimilarity: number;
+  };
+}

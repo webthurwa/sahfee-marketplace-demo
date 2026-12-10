@@ -10,6 +10,8 @@
 
 import crypto from "node:crypto";
 import type {
+  CaptureSession,
+  CaptureSessionPendingPhoto,
   LivenessSummary,
   PublicProofRecord,
   SahfeeApiTrace,
@@ -21,8 +23,11 @@ import type {
 } from "./types";
 import {
   fallbackCancelTransfer,
+  fallbackCompleteCaptureSession,
+  fallbackCreateCaptureSession,
   fallbackCreateProof,
   fallbackCreateTransfer,
+  fallbackGetCaptureSession,
   fallbackGetProof,
   fallbackListProofs,
   fallbackRedeemClaim,
@@ -851,6 +856,205 @@ export async function reportSahfeeStolen(
         responseBody: {
           proofId: updated.proofId,
           status: updated.status,
+        },
+      },
+    };
+  }
+}
+
+export async function createSahfeeCaptureSession(input: {
+  itemTitle: string;
+  ownerLabel: string;
+  marketplaceName?: string;
+  ttlMinutes?: number;
+  pendingPhotos?: CaptureSessionPendingPhoto[];
+}): Promise<{
+  session: CaptureSession;
+  deepLinkUrl: string;
+  handoffUrl: string;
+  trace: SahfeeApiTrace;
+}> {
+  const start = Date.now();
+  const upstreamUrl = `${SAHFEE_API_URL}/api/v1/sessions`;
+  const requestPreview = {
+    itemTitle: input.itemTitle,
+    ownerLabel: input.ownerLabel,
+    marketplaceName: input.marketplaceName || "Kova",
+    pendingPhotoCount: input.pendingPhotos?.length || 0,
+  };
+
+  try {
+    const res = await fetchWithTimeout(upstreamUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...input, marketplaceName: input.marketplaceName || "Kova" }),
+    });
+    if (!res.ok) throw new Error(`Upstream HTTP ${res.status}`);
+    const data = await res.json();
+    return {
+      session: data.session as CaptureSession,
+      deepLinkUrl: data.deepLinkUrl as string,
+      handoffUrl: data.handoffUrl as string,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "POST",
+        endpoint: "/api/v1/sessions",
+        upstreamUrl,
+        status: res.status,
+        latencyMs: Date.now() - start,
+        mode: "live",
+        summary: `Started desktop-to-phone QR handoff session ${data.session.sessionId}`,
+        requestBody: requestPreview,
+        responseBody: {
+          sessionId: data.session.sessionId,
+          deepLinkUrl: data.deepLinkUrl,
+          expiresAt: data.session.expiresAt,
+        },
+      },
+    };
+  } catch {
+    const created = fallbackCreateCaptureSession({
+      ...input,
+      marketplaceName: input.marketplaceName || "Kova",
+      issuerOrigin: SAHFEE_API_URL,
+    });
+    return {
+      ...created,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "POST",
+        endpoint: "/api/v1/sessions",
+        upstreamUrl,
+        status: 201,
+        latencyMs: Date.now() - start,
+        mode: "fallback",
+        summary: `Started local desktop-to-phone QR handoff session ${created.session.sessionId}`,
+        requestBody: requestPreview,
+        responseBody: {
+          sessionId: created.session.sessionId,
+          deepLinkUrl: created.deepLinkUrl,
+          expiresAt: created.session.expiresAt,
+        },
+      },
+    };
+  }
+}
+
+export async function getSahfeeCaptureSession(
+  sessionId: string
+): Promise<{ session: CaptureSession | null; mode: "live" | "fallback" }> {
+  const upstreamUrl = `${SAHFEE_API_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}`;
+  try {
+    const res = await fetchWithTimeout(upstreamUrl, { method: "GET" });
+    if (res.status === 404) {
+      const local = fallbackGetCaptureSession(sessionId);
+      return { session: local, mode: local ? "fallback" : "live" };
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return { session: data.session as CaptureSession, mode: "live" };
+  } catch {
+    return { session: fallbackGetCaptureSession(sessionId), mode: "fallback" };
+  }
+}
+
+export async function completeSahfeeCaptureSession(
+  sessionId: string,
+  input: {
+    anchor: {
+      imageDataUrl: string;
+      pHashHex?: string;
+      liveness?: Partial<LivenessSummary>;
+    };
+    ownerLabel?: string;
+  }
+): Promise<{
+  session: CaptureSession;
+  masterProof: PublicProofRecord;
+  attachedProofs: PublicProofRecord[];
+  proofUrl: string;
+  selfVerifyingImageDataUrl: string;
+  trace: SahfeeApiTrace;
+}> {
+  const start = Date.now();
+  const upstreamUrl = `${SAHFEE_API_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}/complete`;
+  const requestPreview = {
+    sessionId,
+    ownerLabel: input.ownerLabel,
+    anchorPHash: input.anchor.pHashHex,
+    liveness: input.anchor.liveness,
+  };
+
+  try {
+    const res = await fetchWithTimeout(upstreamUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 404) throw new Error("NOT_FOUND_UPSTREAM");
+      throw new Error(data.error || `Upstream HTTP ${res.status}`);
+    }
+    if (data.masterProof?.proofId && data.ownerSecret) {
+      rememberOwnerSecret(data.masterProof.proofId, data.ownerSecret);
+    }
+    return {
+      session: data.session as CaptureSession,
+      masterProof: data.masterProof as PublicProofRecord,
+      attachedProofs: (data.attachedProofs || []) as PublicProofRecord[],
+      proofUrl: data.proofUrl as string,
+      selfVerifyingImageDataUrl:
+        (data.selfVerifyingImageDataUrl as string) || input.anchor.imageDataUrl,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "POST",
+        endpoint: `/api/v1/sessions/${sessionId}/complete`,
+        upstreamUrl,
+        status: res.status,
+        latencyMs: Date.now() - start,
+        mode: "live",
+        summary: `Completed QR handoff ${sessionId} → live proof ${data.masterProof.proofId}`,
+        requestBody: requestPreview,
+        responseBody: {
+          sessionId,
+          status: data.session.status,
+          masterProofId: data.masterProof.proofId,
+          attachedCount: (data.attachedProofs || []).length,
+        },
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("Duplicate") || msg.includes("expired") || msg.includes("already been")) {
+      throw err;
+    }
+    const completed = fallbackCompleteCaptureSession({
+      sessionId,
+      anchor: input.anchor,
+      ownerLabel: input.ownerLabel,
+      issuerOrigin: SAHFEE_API_URL,
+    });
+    return {
+      ...completed,
+      trace: {
+        id: makeTraceId(),
+        timestamp: new Date().toISOString(),
+        method: "POST",
+        endpoint: `/api/v1/sessions/${sessionId}/complete`,
+        upstreamUrl,
+        status: 201,
+        latencyMs: Date.now() - start,
+        mode: "fallback",
+        summary: `Completed local QR handoff ${sessionId} → live proof ${completed.masterProof.proofId}`,
+        requestBody: requestPreview,
+        responseBody: {
+          sessionId,
+          status: completed.session.status,
+          masterProofId: completed.masterProof.proofId,
         },
       },
     };

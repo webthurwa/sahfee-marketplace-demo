@@ -1,18 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ImagePlus,
+  QrCode,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Upload,
   X,
 } from "lucide-react";
 import type { ListingCategory, MarketplaceListing } from "@/lib/catalog";
 import type {
+  CaptureSession,
   PublicProofRecord,
   SahfeeApiTrace,
   VerifyResult,
@@ -74,10 +78,27 @@ export function SellVerifyModal({
   const [postSeller, setPostSeller] = useState("@alex_gear");
   const [postImageDataUrl, setPostImageDataUrl] = useState<string | null>(null);
   const [postPHash, setPostPHash] = useState<string | null>(null);
+  const [postGateChecking, setPostGateChecking] = useState(false);
+  const [postPreVerifiedProof, setPostPreVerifiedProof] =
+    useState<PublicProofRecord | null>(null);
   const [postSubmitting, setPostSubmitting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const [postBlockedVerdict, setPostBlockedVerdict] =
     useState<VerifyResult | null>(null);
+
+  // Cross-Device Desktop-to-Phone QR Handoff state (Path B)
+  const [handoffCreating, setHandoffCreating] = useState(false);
+  const [handoffSimulating, setHandoffSimulating] = useState(false);
+  const [handoffSession, setHandoffSession] = useState<{
+    session: CaptureSession;
+    deepLinkUrl: string;
+    qrDataUrl: string;
+  } | null>(null);
+  const [handoffVerifiedResult, setHandoffVerifiedResult] = useState<{
+    proof: PublicProofRecord;
+    proofUrl: string;
+    selfVerifyingImageDataUrl: string;
+  } | null>(null);
 
   // --- Tab 3: Check Any Photo ---
   const [verifyQuery, setVerifyQuery] = useState("");
@@ -95,6 +116,49 @@ export function SellVerifyModal({
     if (open) window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
+
+  // Live-poll pending Cross-Device QR Handoff session so scanning on Android updates desktop automatically
+  const activePendingSessionId =
+    handoffSession?.session.status === "pending"
+      ? handoffSession.session.sessionId
+      : null;
+
+  useEffect(() => {
+    if (!open || !activePendingSessionId) return;
+    let cancelled = false;
+
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(
+          `/api/sahfee/sessions/${encodeURIComponent(activePendingSessionId)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        const sess = data.session as CaptureSession | undefined;
+        if (!sess || cancelled) return;
+
+        if (sess.status === "completed" && sess.masterProof) {
+          setHandoffSession((prev) => (prev ? { ...prev, session: sess } : null));
+          setHandoffVerifiedResult({
+            proof: sess.masterProof,
+            proofUrl: sess.proofUrl || "",
+            selfVerifyingImageDataUrl: postImageDataUrl || "",
+          });
+        } else if (sess.status === "expired") {
+          setHandoffSession((prev) => (prev ? { ...prev, session: sess } : null));
+          setPostError("This QR code expired. Generate a fresh QR code to verify.");
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open, activePendingSessionId, postImageDataUrl]);
 
   if (!open) return null;
 
@@ -159,10 +223,44 @@ export function SellVerifyModal({
         const processed = await processImageInBrowser(rawDataUrl);
 
         if (target === "post") {
-          setPostImageDataUrl(embedded ? rawDataUrl : processed.jpegDataUrl);
+          const finalDataUrl = embedded ? rawDataUrl : processed.jpegDataUrl;
+          setPostImageDataUrl(finalDataUrl);
           setPostPHash(processed.pHash.hex);
           setPostError(null);
           setPostBlockedVerdict(null);
+          setPostPreVerifiedProof(null);
+          setHandoffSession(null);
+          setHandoffVerifiedResult(null);
+
+          // Automatically run upload-time gate & detect pre-verified Sahfee Android photos (Path A)
+          setPostGateChecking(true);
+          try {
+            const seller = postSeller.trim() || "@alex_gear";
+            const gateRes = await fetch("/api/sahfee/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                imageDataUrl: finalDataUrl,
+                pHash: processed.pHash.hex,
+                claimedSeller: seller,
+                preferPHashFallback: !embedded,
+              }),
+            });
+            const gateData = await gateRes.json();
+            if (gateData.trace) onTrace(gateData.trace);
+            const verdict = gateData.result as VerifyResult;
+            if (
+              verdict.verdict === "stolen_or_reused" ||
+              verdict.verdict === "reported_stolen" ||
+              verdict.verdict === "in_transit"
+            ) {
+              setPostBlockedVerdict(verdict);
+            } else if (verdict.verdict === "authentic" && verdict.match?.proof) {
+              setPostPreVerifiedProof(verdict.match.proof);
+            }
+          } finally {
+            setPostGateChecking(false);
+          }
         } else {
           setVerifyImagePreview(rawDataUrl);
           setVerifyRunning(true);
@@ -194,109 +292,173 @@ export function SellVerifyModal({
     reader.readAsDataURL(file);
   };
 
+  const handleStartPhoneHandoff = async () => {
+    if (!postImageDataUrl) return;
+    setHandoffCreating(true);
+    setPostError(null);
+    try {
+      const seller = postSeller.trim() || "@alex_gear";
+      const res = await fetch("/api/sahfee/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemTitle: postTitle.trim() || "Verified Item",
+          ownerLabel: seller,
+          marketplaceName: "Kova",
+          ttlMinutes: 10,
+          pendingPhotos: postPHash ? [{ pHashHex: postPHash, label: "Primary Photo" }] : [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not start phone verification QR");
+      if (data.trace) onTrace(data.trace);
+
+      const qrDataUrl = await QRCode.toDataURL(data.deepLinkUrl, {
+        width: 220,
+        margin: 1,
+        color: { dark: "#0f172a", light: "#ffffff" },
+      });
+
+      setHandoffSession({
+        session: data.session as CaptureSession,
+        deepLinkUrl: data.deepLinkUrl as string,
+        qrDataUrl,
+      });
+    } catch (err) {
+      setPostError(
+        err instanceof Error ? err.message : "Could not generate verification QR"
+      );
+    } finally {
+      setHandoffCreating(false);
+    }
+  };
+
+  const handleSimulateAndroidScan = async () => {
+    if (!handoffSession || !postImageDataUrl) return;
+    setHandoffSimulating(true);
+    setPostError(null);
+    try {
+      const seller = postSeller.trim() || "@alex_gear";
+      const res = await fetch(
+        `/api/sahfee/sessions/${encodeURIComponent(handoffSession.session.sessionId)}/complete`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ownerLabel: seller,
+            anchor: {
+              imageDataUrl: postImageDataUrl,
+              pHashHex: postPHash || undefined,
+              liveness: {
+                score: 99.2,
+                method: "Sahfee Android QR Handoff (Demo Simulation)",
+                screenCheckPassed: true,
+              },
+            },
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not complete phone verification");
+      if (data.trace) onTrace(data.trace);
+
+      setHandoffSession((prev) =>
+        prev ? { ...prev, session: data.session as CaptureSession } : null
+      );
+      setHandoffVerifiedResult({
+        proof: data.masterProof as PublicProofRecord,
+        proofUrl: (data.proofUrl as string) || "",
+        selfVerifyingImageDataUrl:
+          (data.selfVerifyingImageDataUrl as string) || postImageDataUrl,
+      });
+    } catch (err) {
+      setPostError(
+        err instanceof Error ? err.message : "Could not simulate Android verification"
+      );
+    } finally {
+      setHandoffSimulating(false);
+    }
+  };
+
+  const publishListingRecord = (options: {
+    proof?: PublicProofRecord;
+    proofUrl?: string;
+    selfVerifyingImageDataUrl?: string;
+  }) => {
+    if (!postImageDataUrl) return;
+    const seller = postSeller.trim() || "@alex_gear";
+    const priceNum = Math.max(50, Number(postPrice) || 1200);
+    const isVerified = Boolean(options.proof);
+
+    const newListing: MarketplaceListing = {
+      id: `kova-live-${Date.now()}`,
+      title: postTitle.trim() || options.proof?.itemTitle || "Listed Item",
+      subtitle: isVerified
+        ? "Verified via Sahfee Android handoff"
+        : "Standard desktop upload (screened for stolen photos)",
+      category: postCategory,
+      priceUsd: priceNum,
+      retailPriceUsd: Math.round(priceNum * 1.28),
+      condition: "Like New",
+      location: "San Francisco, CA",
+      shippingNote: "Insured 2-Day Shipping",
+      sellerHandle: seller,
+      sellerName: seller.replace(/^@/, ""),
+      sellerRating: 5.0,
+      sellerSales: 12,
+      listedAgo: "just now",
+      serialMasked: isVerified ? "VERIFIED" : "STANDARD",
+      description: isVerified
+        ? "Verified with Sahfee's native mobile capture handoff. The clean photo carries an invisible proof receipt so buyers know it's genuine, and nobody else can steal it."
+        : "Uploaded directly from desktop without a live Sahfee phone capture. Screened against Sahfee's stolen-photo index at upload; buyers can still ask for a Sahfee verification link before paying.",
+      specs: isVerified
+        ? [
+            "Verified by Sahfee",
+            "Clean Photo (No Watermark)",
+            "Stolen-Photo Protected",
+            "Ready for QR Handover",
+          ]
+        : [
+            "Screened Against Stolen Photos",
+            "Unverified Gallery Upload",
+          ],
+      imagePath: options.selfVerifyingImageDataUrl || postImageDataUrl,
+      selfVerifyingImageDataUrl: options.selfVerifyingImageDataUrl,
+      initialMode: isVerified ? "sahfee_live" : "unverified",
+      proof: options.proof,
+      proofUrl: options.proofUrl,
+      isUserCreated: true,
+    };
+
+    onListingPublished(newListing);
+    onClose();
+  };
+
   const handlePublishVerifiedListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postImageDataUrl) {
       setPostError("Please upload a photo of your item first.");
       return;
     }
+    if (postBlockedVerdict) return;
 
+    // Path A (already verified via Sahfee Android app) or Path B (completed QR handoff)
+    if (handoffVerifiedResult) {
+      publishListingRecord(handoffVerifiedResult);
+      return;
+    }
+    if (postPreVerifiedProof) {
+      publishListingRecord({
+        proof: postPreVerifiedProof,
+        selfVerifyingImageDataUrl: postImageDataUrl,
+      });
+      return;
+    }
+
+    // If unverified and user clicked primary button before generating QR, open QR handoff!
     setPostSubmitting(true);
-    setPostError(null);
-    setPostBlockedVerdict(null);
-
     try {
-      const seller = postSeller.trim() || "@alex_gear";
-
-      // Check if this photo is already owned by someone else or reported stolen
-      const rawBytes = dataUrlToBytes(postImageDataUrl);
-      const hasEmbedded = extractProofFromJpeg(rawBytes) !== null;
-      const gateRes = await fetch("/api/sahfee/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          imageDataUrl: postImageDataUrl,
-          pHash: postPHash || undefined,
-          claimedSeller: seller,
-          preferPHashFallback: !hasEmbedded,
-        }),
-      });
-      const gateData = await gateRes.json();
-      if (gateData.trace) onTrace(gateData.trace);
-
-      const gateVerdict = gateData.result as VerifyResult;
-      if (
-        gateVerdict.verdict === "stolen_or_reused" ||
-        gateVerdict.verdict === "reported_stolen" ||
-        gateVerdict.verdict === "in_transit"
-      ) {
-        setPostBlockedVerdict(gateVerdict);
-        setPostSubmitting(false);
-        return;
-      }
-
-      // Create the verified Sahfee photo proof
-      const createRes = await fetch("/api/sahfee/proofs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          itemTitle: postTitle.trim() || "Verified Item",
-          imageDataUrl: postImageDataUrl,
-          pHashHex: postPHash || undefined,
-          ownerLabel: seller,
-          privacyMode: "hash_only",
-          liveness: {
-            score: 99.1,
-            method: "Sahfee Android App Capture (Demo)",
-            screenCheckPassed: true,
-          },
-        }),
-      });
-      const createData = await createRes.json();
-      if (!createRes.ok) {
-        throw new Error(createData.error || "Could not verify photo");
-      }
-      if (createData.trace) onTrace(createData.trace);
-
-      const proof = createData.proof as PublicProofRecord;
-      const priceNum = Math.max(50, Number(postPrice) || 1200);
-      const newListing: MarketplaceListing = {
-        id: `kova-live-${Date.now()}`,
-        title: postTitle.trim() || proof.itemTitle,
-        subtitle: "Just posted with a verified Sahfee photo",
-        category: postCategory,
-        priceUsd: priceNum,
-        retailPriceUsd: Math.round(priceNum * 1.28),
-        condition: "Like New",
-        location: "San Francisco, CA",
-        shippingNote: "Insured 2-Day Shipping",
-        sellerHandle: seller,
-        sellerName: seller.replace(/^@/, ""),
-        sellerRating: 5.0,
-        sellerSales: 12,
-        listedAgo: "just now",
-        serialMasked: "VERIFIED",
-        description:
-          "Posted using Kova's built-in Sahfee check. The clean photo carries an invisible proof receipt so buyers know it's genuine, and nobody else can steal it.",
-        specs: [
-          "Verified by Sahfee",
-          "Clean Photo (No Watermark)",
-          "Stolen-Photo Protected",
-          "Ready for QR Handover",
-        ],
-        imagePath: createData.selfVerifyingImageDataUrl || postImageDataUrl,
-        selfVerifyingImageDataUrl:
-          createData.selfVerifyingImageDataUrl || postImageDataUrl,
-        initialMode: "sahfee_live",
-        proof,
-        proofUrl: createData.proofUrl,
-        isUserCreated: true,
-      };
-
-      onListingPublished(newListing);
-      onClose();
-    } catch (err) {
-      setPostError(err instanceof Error ? err.message : "Could not post listing");
+      await handleStartPhoneHandoff();
     } finally {
       setPostSubmitting(false);
     }
@@ -579,13 +741,16 @@ export function SellVerifyModal({
           {tab === "post" && (
             <form onSubmit={handlePublishVerifiedListing} className="space-y-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
-                <div className="font-bold">How selling with Sahfee works</div>
+                <div className="font-bold">
+                  Desktop Upload + Phone QR Handoff (Zero Browser Spoofing)
+                </div>
                 <p className="mt-1 text-emerald-900/85">
-                  Sellers capture live proofs in the{" "}
-                  <strong>Sahfee Android app</strong>, which tucks an invisible
-                  proof receipt inside the clean photo (zero watermarks). Upload
-                  a photo here to see Kova check it against Sahfee&apos;s
-                  stolen-photo gate before publishing.
+                  Photos already verified in the{" "}
+                  <strong>Sahfee Android app</strong> are recognized
+                  automatically. Uploading unverified photos from a laptop? Scan
+                  the 5-second QR code with your phone to prove physical
+                  possession without re-uploading—or post as a standard listing
+                  (still screened for stolen photos).
                 </p>
               </div>
 
@@ -653,35 +818,135 @@ export function SellVerifyModal({
                 </div>
               </div>
 
-              {/* Photo upload zone (live capture happens in the Sahfee Android app) */}
+              {/* Photo upload zone (Path A: Pre-verified | Path B: Phone QR Handoff | Path C: Standard Upload) */}
               <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4">
                 {postImageDataUrl ? (
-                  <div className="flex flex-col items-center gap-4 sm:flex-row">
-                    <img
-                      src={postImageDataUrl}
-                      alt="Your item photo"
-                      className="h-32 w-44 rounded-xl border border-slate-200 object-cover"
-                    />
-                    <div className="flex-1 space-y-2 text-xs">
-                      <div className="font-bold text-slate-900">
-                        Photo ready for verification!
+                  <div className="space-y-4">
+                    <div className="flex flex-col items-center gap-4 sm:flex-row">
+                      <img
+                        src={postImageDataUrl}
+                        alt="Your item photo"
+                        className="h-32 w-44 rounded-xl border border-slate-200 object-cover"
+                      />
+                      <div className="flex-1 space-y-2 text-xs">
+                        {postGateChecking ? (
+                          <div className="font-bold text-slate-800">
+                            Screening photo against Sahfee&apos;s stolen-photo index…
+                          </div>
+                        ) : postBlockedVerdict ? (
+                          <div className="font-bold text-red-700">
+                            Stolen or restricted photo detected
+                          </div>
+                        ) : postPreVerifiedProof ? (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Sahfee Proof Recognized Automatically
+                            </span>
+                            <p className="text-slate-600">
+                              Matched existing proof{" "}
+                              <strong className="font-mono">
+                                {postPreVerifiedProof.proofId}
+                              </strong>{" "}
+                              for <strong>{postPreVerifiedProof.ownerLabel}</strong>.
+                              Ready to publish immediately!
+                            </p>
+                          </div>
+                        ) : handoffVerifiedResult ? (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Verified Physical Possession via Phone!
+                            </span>
+                            <p className="text-slate-600">
+                              Live anchor proof{" "}
+                              <strong className="font-mono">
+                                {handoffVerifiedResult.proof.proofId}
+                              </strong>{" "}
+                              linked to your desktop photo. Click publish below.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <div className="font-bold text-slate-900">
+                              Passed stolen-photo check · Not yet Sahfee-verified
+                            </div>
+                            <p className="text-slate-600">
+                              Confirm physical possession in 5 seconds by scanning
+                              a QR code with the <strong>Sahfee Android app</strong>{" "}
+                              (iOS coming soon), or post as a standard unverified listing.
+                            </p>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPostImageDataUrl(null);
+                            setPostPHash(null);
+                            setPostBlockedVerdict(null);
+                            setPostPreVerifiedProof(null);
+                            setHandoffSession(null);
+                            setHandoffVerifiedResult(null);
+                            setPostError(null);
+                          }}
+                          className="text-xs font-semibold text-red-600 hover:underline"
+                        >
+                          Pick a different photo
+                        </button>
                       </div>
-                      <div className="text-slate-600">
-                        Click the green button below to run Sahfee&apos;s upload
-                        check and add your item to the demo store.
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPostImageDataUrl(null);
-                          setPostPHash(null);
-                          setPostBlockedVerdict(null);
-                        }}
-                        className="text-xs font-semibold text-red-600 hover:underline"
-                      >
-                        Pick a different photo
-                      </button>
                     </div>
+
+                    {/* Path B: Active Cross-Device Phone QR Handoff Card */}
+                    {handoffSession &&
+                      handoffSession.session.status === "pending" &&
+                      !handoffVerifiedResult &&
+                      !postBlockedVerdict && (
+                        <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
+                          <div className="flex flex-col items-center gap-4 sm:flex-row">
+                            <img
+                              src={handoffSession.qrDataUrl}
+                              alt="Scan with Sahfee Android app"
+                              className="h-36 w-36 shrink-0 rounded-xl border border-slate-200 bg-white p-2"
+                            />
+                            <div className="flex-1 space-y-2.5 text-xs">
+                              <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                                <Smartphone className="h-4 w-4 text-emerald-600" />
+                                <span>Scan with Sahfee Android App</span>
+                              </div>
+                              <p className="leading-relaxed text-slate-600">
+                                Point your phone at this QR code to snap{" "}
+                                <strong>1 quick live anchor shot</strong> of the
+                                item. This page updates automatically—no re-upload
+                                needed.
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 border border-emerald-200">
+                                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                                  Waiting for phone…
+                                </span>
+                                <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-slate-700">
+                                  Code: {handoffSession.session.sessionId}
+                                </span>
+                              </div>
+                              <div className="pt-1 flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={handoffSimulating}
+                                  onClick={handleSimulateAndroidScan}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                                >
+                                  <QrCode className="h-3.5 w-3.5 text-emerald-400" />
+                                  <span>
+                                    {handoffSimulating
+                                      ? "Completing Live Anchor…"
+                                      : "Simulate Android Phone Scan (Demo)"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-3 py-4 text-center">
@@ -689,7 +954,8 @@ export function SellVerifyModal({
                     <div className="text-xs text-slate-600">
                       Upload a photo captured with the{" "}
                       <strong className="text-slate-800">Sahfee Android app</strong>{" "}
-                      (or any image from your device to test the upload gate)
+                      — or pick any unverified photo to try the{" "}
+                      <strong className="text-slate-800">5-sec Phone QR Handoff</strong>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
@@ -726,18 +992,50 @@ export function SellVerifyModal({
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={postSubmitting || !postImageDataUrl}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>
-                  {postSubmitting
-                    ? "Verifying Photo & Posting…"
-                    : "Verify Photo & Post to Kova"}
-                </span>
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="submit"
+                  disabled={
+                    postSubmitting ||
+                    handoffCreating ||
+                    postGateChecking ||
+                    !postImageDataUrl ||
+                    Boolean(postBlockedVerdict) ||
+                    (Boolean(handoffSession) &&
+                      handoffSession?.session.status === "pending" &&
+                      !handoffVerifiedResult)
+                  }
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {handoffVerifiedResult || postPreVerifiedProof ? (
+                    <ShieldCheck className="h-4 w-4" />
+                  ) : (
+                    <QrCode className="h-4 w-4" />
+                  )}
+                  <span>
+                    {handoffVerifiedResult || postPreVerifiedProof
+                      ? "Publish Verified Listing to Kova"
+                      : handoffCreating || postSubmitting
+                        ? "Generating Phone QR…"
+                        : "Verify via Phone QR (5 sec)"}
+                  </span>
+                </button>
+
+                {/* Path C: Graceful Non-Blocking Fallback for iOS / Desktop-Only Sellers */}
+                {postImageDataUrl &&
+                  !postGateChecking &&
+                  !postBlockedVerdict &&
+                  !postPreVerifiedProof &&
+                  !handoffVerifiedResult && (
+                    <button
+                      type="button"
+                      onClick={() => publishListingRecord({})}
+                      className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      Continue Without Live Verification (Post as Unverified Listing)
+                    </button>
+                  )}
+              </div>
             </form>
           )}
 

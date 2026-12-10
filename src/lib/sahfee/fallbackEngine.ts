@@ -8,6 +8,8 @@
 
 import crypto from "node:crypto";
 import type {
+  CaptureSession,
+  CaptureSessionPendingPhoto,
   LivenessSummary,
   ProofManifest,
   PublicProofRecord,
@@ -43,6 +45,7 @@ interface FallbackState {
   publicJwk: SahfeeJwk;
   proofs: Map<string, StoredFallbackProof>;
   claims: Map<string, StoredFallbackClaim>;
+  captureSessions: Map<string, CaptureSession>;
   /** Maps proofId -> ownerSecret for demo marketplace server actions (both live and fallback) */
   marketplaceOwnerSecrets: Map<string, string>;
 }
@@ -70,6 +73,7 @@ function getFallbackState(): FallbackState {
       publicJwk,
       proofs: new Map(),
       claims: new Map(),
+      captureSessions: new Map(),
       marketplaceOwnerSecrets: new Map(),
     };
   }
@@ -666,4 +670,107 @@ export function fallbackReportStolen(params: {
   };
   state.proofs.set(record.proofId, updated);
   return toPublic(updated);
+}
+
+export function fallbackCreateCaptureSession(params: {
+  itemTitle?: string;
+  ownerLabel?: string;
+  marketplaceName?: string;
+  ttlMinutes?: number;
+  pendingPhotos?: CaptureSessionPendingPhoto[];
+  issuerOrigin: string;
+}): { session: CaptureSession; deepLinkUrl: string; handoffUrl: string } {
+  const state = getFallbackState();
+  const now = Date.now();
+  const ttlMinutes = Math.min(30, Math.max(2, Number(params.ttlMinutes ?? 10)));
+  const sessionId = generateShortId("ses");
+  const session: CaptureSession = {
+    sessionId,
+    itemTitle: (params.itemTitle || "Verified Item").trim().slice(0, 120),
+    ownerLabel: (params.ownerLabel || "Verified Seller").trim().slice(0, 80),
+    marketplaceName: params.marketplaceName?.trim().slice(0, 60) || "Kova",
+    pendingPhotos: (params.pendingPhotos || []).slice(0, 8),
+    status: "pending",
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + ttlMinutes * 60 * 1000).toISOString(),
+  };
+  state.captureSessions.set(sessionId, session);
+  return {
+    session,
+    deepLinkUrl: `sahfee://session?id=${encodeURIComponent(sessionId)}&api=${encodeURIComponent(params.issuerOrigin)}`,
+    handoffUrl: `${params.issuerOrigin}/verify?session=${encodeURIComponent(sessionId)}`,
+  };
+}
+
+export function fallbackGetCaptureSession(sessionId: string): CaptureSession | null {
+  const state = getFallbackState();
+  const session = state.captureSessions.get(sessionId);
+  if (!session) return null;
+  if (session.status === "pending" && new Date(session.expiresAt).getTime() <= Date.now()) {
+    const expired: CaptureSession = { ...session, status: "expired" };
+    state.captureSessions.set(sessionId, expired);
+    return expired;
+  }
+  return session;
+}
+
+export function fallbackCompleteCaptureSession(params: {
+  sessionId: string;
+  anchor: {
+    imageDataUrl: string;
+    pHashHex?: string;
+    liveness?: Partial<LivenessSummary>;
+  };
+  ownerLabel?: string;
+  issuerOrigin: string;
+}): {
+  session: CaptureSession;
+  masterProof: PublicProofRecord;
+  attachedProofs: PublicProofRecord[];
+  proofUrl: string;
+  selfVerifyingImageDataUrl: string;
+} {
+  const state = getFallbackState();
+  const session = fallbackGetCaptureSession(params.sessionId);
+  if (!session) throw new Error("Capture session not found.");
+  if (session.status === "expired") throw new Error("Capture session expired.");
+  if (session.status === "completed") throw new Error("Capture session already completed.");
+
+  const created = fallbackCreateProof({
+    itemTitle: session.itemTitle,
+    imageDataUrl: params.anchor.imageDataUrl,
+    pHashHex: params.anchor.pHashHex || session.pendingPhotos[0]?.pHashHex,
+    ownerLabel: params.ownerLabel || session.ownerLabel,
+    liveness: {
+      score: params.anchor.liveness?.score ?? 99.1,
+      method: params.anchor.liveness?.method || "Sahfee Android QR Handoff Live Anchor",
+      screenCheckPassed: true,
+    },
+    issuerOrigin: params.issuerOrigin,
+  });
+
+  const completed: CaptureSession = {
+    ...session,
+    status: "completed",
+    completedAt: new Date().toISOString(),
+    masterProofId: created.proof.proofId,
+    attachedProofIds: [],
+    proofUrl: created.proofUrl,
+    masterProof: created.proof,
+    attachedProofs: [],
+    matchSummary: {
+      matchedCount: Math.max(1, session.pendingPhotos.length),
+      rejectedCount: 0,
+      averageSimilarity: 98,
+    },
+  };
+  state.captureSessions.set(session.sessionId, completed);
+
+  return {
+    session: completed,
+    masterProof: created.proof,
+    attachedProofs: [],
+    proofUrl: created.proofUrl,
+    selfVerifyingImageDataUrl: created.selfVerifyingImageDataUrl,
+  };
 }
