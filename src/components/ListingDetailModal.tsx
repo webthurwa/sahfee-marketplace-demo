@@ -467,8 +467,9 @@ export function ListingDetailModal({
                         Unchecked Gallery Photo
                       </div>
                       <p className="mt-1 leading-relaxed">
-                        This seller hasn&apos;t taken a live Sahfee photo yet. Always
-                        ask for a 5-second live photo check before paying.
+                        This seller hasn&apos;t verified this item with the Sahfee
+                        Android app yet. Always ask for a Sahfee verification link
+                        before paying.
                       </p>
                     </div>
                   ) : !offlineResult ? (

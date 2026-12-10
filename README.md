@@ -2,7 +2,7 @@
 
 Standalone MIT-licensed reference marketplace demonstrating how a high-value peer-to-peer tech & gear platform integrates **Sahfee** (`https://app.sahfee.tech`) end-to-end:
 
-- **Drop-In `<sahfee-badge>` Web Component** (`/embed.js`) rendered on every verified listing card
+- **Drop-In `<sahfee-badge>` Verification Web Component** (`/embed.js`) rendered outside listing photos (live photo capture happens natively in the Sahfee Android app; web surfaces are strictly for verification and handover)
 - **Upload-Time Stolen-Photo Interception** (`POST /api/v1/verify`) with a live **Scammer Attack Simulator** that crops 8%, shifts brightness, strips 100% of EXIF & `SAHFEE:v1:` JPEG metadata, and recompresses at 72% JPEG quality — then gets blocked via 64-bit DCT pHash matching
 - **Offline Browser Ed25519 Verification** using standard WebCrypto SubtleCrypto against `/.well-known/sahfee-keys.json` and invisible JPEG COM (`SAHFEE:v1:`) extraction
 - **Single-Use QR Ownership Transfer** (`POST /api/v1/proofs/:id/transfer` → `POST /api/v1/claims/:token`) updating custody live with zero blockchain

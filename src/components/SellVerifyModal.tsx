@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
-  Camera,
   CheckCircle2,
   ImagePlus,
   ShieldAlert,
@@ -80,11 +79,6 @@ export function SellVerifyModal({
   const [postBlockedVerdict, setPostBlockedVerdict] =
     useState<VerifyResult | null>(null);
 
-  // Camera capture
-  const [cameraActive, setCameraActive] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
   // --- Tab 3: Check Any Photo ---
   const [verifyQuery, setVerifyQuery] = useState("");
   const [verifyClaimedSeller, setVerifyClaimedSeller] = useState("");
@@ -93,15 +87,6 @@ export function SellVerifyModal({
   const [verifyImagePreview, setVerifyImagePreview] = useState<string | null>(
     null
   );
-
-  useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
-    };
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -209,53 +194,10 @@ export function SellVerifyModal({
     reader.readAsDataURL(file);
   };
 
-  const handleStartCamera = async () => {
-    setPostError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1280 } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraActive(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      });
-    } catch {
-      setPostError(
-        "Camera access wasn't allowed. You can upload any photo from your device instead."
-      );
-    }
-  };
-
-  const handleSnapCamera = async () => {
-    const video = videoRef.current;
-    if (!video) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 960;
-    canvas.height = video.videoHeight || 720;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    const processed = await processImageInBrowser(dataUrl);
-    setPostImageDataUrl(processed.jpegDataUrl);
-    setPostPHash(processed.pHash.hex);
-
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    setCameraActive(false);
-  };
-
   const handlePublishVerifiedListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postImageDataUrl) {
-      setPostError("Please take or upload a photo of your item first.");
+      setPostError("Please upload a photo of your item first.");
       return;
     }
 
@@ -305,7 +247,7 @@ export function SellVerifyModal({
           privacyMode: "hash_only",
           liveness: {
             score: 99.1,
-            method: "Live Seller Photo",
+            method: "Sahfee Android App Capture (Demo)",
             screenCheckPassed: true,
           },
         }),
@@ -408,7 +350,7 @@ export function SellVerifyModal({
               {tab === "scam"
                 ? "Simulate a scammer cropping a real photo and trying to repost it."
                 : tab === "post"
-                  ? "Upload or snap a live photo. Sahfee checks it automatically at upload."
+                  ? "Upload a photo verified with the Sahfee Android app—Kova checks it automatically at upload."
                   : "Upload a screenshot or pick a store item to see who really owns the photo."}
             </p>
           </div>
@@ -639,10 +581,11 @@ export function SellVerifyModal({
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
                 <div className="font-bold">How selling with Sahfee works</div>
                 <p className="mt-1 text-emerald-900/85">
-                  Upload any photo or snap one with your camera. Sahfee checks that
-                  nobody else already owns the photo, tucks an invisible proof
-                  receipt inside the clean image (zero badges or watermarks!), and
-                  publishes it so buyers can verify it live in one tap.
+                  Sellers capture live proofs in the{" "}
+                  <strong>Sahfee Android app</strong>, which tucks an invisible
+                  proof receipt inside the clean photo (zero watermarks). Upload
+                  a photo here to see Kova check it against Sahfee&apos;s
+                  stolen-photo gate before publishing.
                 </p>
               </div>
 
@@ -710,38 +653,9 @@ export function SellVerifyModal({
                 </div>
               </div>
 
-              {/* Photo capture / upload zone */}
+              {/* Photo upload zone (live capture happens in the Sahfee Android app) */}
               <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4">
-                {cameraActive ? (
-                  <div className="space-y-3 text-center">
-                    <video
-                      ref={videoRef}
-                      playsInline
-                      muted
-                      className="mx-auto aspect-[4/3] max-h-64 rounded-xl bg-black object-cover"
-                    />
-                    <div className="flex justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSnapCamera}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                      >
-                        <Camera className="h-4 w-4" />
-                        Take Photo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          streamRef.current?.getTracks().forEach((t) => t.stop());
-                          setCameraActive(false);
-                        }}
-                        className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : postImageDataUrl ? (
+                {postImageDataUrl ? (
                   <div className="flex flex-col items-center gap-4 sm:flex-row">
                     <img
                       src={postImageDataUrl}
@@ -750,11 +664,11 @@ export function SellVerifyModal({
                     />
                     <div className="flex-1 space-y-2 text-xs">
                       <div className="font-bold text-slate-900">
-                        Photo looks great!
+                        Photo ready for verification!
                       </div>
                       <div className="text-slate-600">
-                        Click the green button below to verify it with Sahfee and add
-                        your item to the store.
+                        Click the green button below to run Sahfee&apos;s upload
+                        check and add your item to the demo store.
                       </div>
                       <button
                         type="button"
@@ -773,7 +687,9 @@ export function SellVerifyModal({
                   <div className="flex flex-col items-center justify-center gap-3 py-4 text-center">
                     <Upload className="h-7 w-7 text-slate-400" />
                     <div className="text-xs text-slate-600">
-                      Snap a live photo or pick any picture from your device
+                      Upload a photo captured with the{" "}
+                      <strong className="text-slate-800">Sahfee Android app</strong>{" "}
+                      (or any image from your device to test the upload gate)
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
@@ -789,14 +705,6 @@ export function SellVerifyModal({
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={handleStartCamera}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                      >
-                        <Camera className="h-3.5 w-3.5" />
-                        <span>Use Camera</span>
-                      </button>
                     </div>
                   </div>
                 )}
