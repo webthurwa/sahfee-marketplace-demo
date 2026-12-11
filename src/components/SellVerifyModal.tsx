@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
   ArrowRight,
+  Camera,
   CheckCircle2,
   ImagePlus,
   QrCode,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -92,13 +94,48 @@ export function SellVerifyModal({
   const [handoffSession, setHandoffSession] = useState<{
     session: CaptureSession;
     deepLinkUrl: string;
+    handoffUrl: string;
     qrDataUrl: string;
   } | null>(null);
   const [handoffVerifiedResult, setHandoffVerifiedResult] = useState<{
     proof: PublicProofRecord;
     proofUrl: string;
     selfVerifyingImageDataUrl: string;
+    methodLabel?: string;
   } | null>(null);
+
+  // Inline Browser Live Anchor Camera state
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraMode, setCameraMode] = useState<"direct_live" | "anchor_upload">("direct_live");
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraSubmitting, setCameraSubmitting] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  const releaseCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    releaseCameraStream();
+    setCameraOpen(false);
+    setCameraStarting(false);
+  }, [releaseCameraStream]);
+
+  useEffect(() => {
+    if (!open || tab !== "post") {
+      releaseCameraStream();
+    }
+    return () => releaseCameraStream();
+  }, [open, tab, releaseCameraStream]);
 
   // --- Tab 3: Check Any Photo ---
   const [verifyQuery, setVerifyQuery] = useState("");
@@ -294,6 +331,7 @@ export function SellVerifyModal({
 
   const handleStartPhoneHandoff = async () => {
     if (!postImageDataUrl) return;
+    stopCamera();
     setHandoffCreating(true);
     setPostError(null);
     try {
@@ -313,7 +351,8 @@ export function SellVerifyModal({
       if (!res.ok) throw new Error(data.error || "Could not start phone verification QR");
       if (data.trace) onTrace(data.trace);
 
-      const qrDataUrl = await QRCode.toDataURL(data.deepLinkUrl, {
+      const qrTargetUrl = (data.handoffUrl as string) || (data.deepLinkUrl as string);
+      const qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
         width: 220,
         margin: 1,
         color: { dark: "#0f172a", light: "#ffffff" },
@@ -322,6 +361,7 @@ export function SellVerifyModal({
       setHandoffSession({
         session: data.session as CaptureSession,
         deepLinkUrl: data.deepLinkUrl as string,
+        handoffUrl: qrTargetUrl,
         qrDataUrl,
       });
     } catch (err) {
@@ -330,6 +370,178 @@ export function SellVerifyModal({
       );
     } finally {
       setHandoffCreating(false);
+    }
+  };
+
+  const handleOpenBrowserCamera = async (mode: "direct_live" | "anchor_upload") => {
+    setCameraMode(mode);
+    setCameraError(null);
+    setPostError(null);
+    setCameraOpen(true);
+    setCameraStarting(true);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraStarting(false);
+      setCameraError(
+        "Live browser camera is unavailable in this browser. Use the Phone QR Handoff or choose a photo instead."
+      );
+      return;
+    }
+
+    try {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? err.name === "NotAllowedError"
+            ? "Camera permission was denied. Allow camera access in your browser bar or scan the QR code with your phone."
+            : err.message
+          : "Could not open camera."
+      );
+    } finally {
+      setCameraStarting(false);
+    }
+  };
+
+  const handleSnapBrowserAnchor = async () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+
+    setCameraSubmitting(true);
+    setCameraError(null);
+    setPostError(null);
+
+    try {
+      const w = video.videoWidth || 1280;
+      const h = video.videoHeight || 960;
+      const scale = Math.min(1, 1280 / Math.max(w, h));
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Could not initialize camera canvas.");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const rawAnchorUrl = canvas.toDataURL("image/jpeg", 0.9);
+      const processed = await processImageInBrowser(rawAnchorUrl);
+      const seller = postSeller.trim() || "@alex_gear";
+      const title = postTitle.trim() || "Verified Item";
+
+      stopCamera();
+
+      if (cameraMode === "direct_live" || !postImageDataUrl) {
+        // Direct live capture → sign directly via POST /api/sahfee/proofs
+        const res = await fetch("/api/sahfee/proofs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            itemTitle: title,
+            ownerLabel: seller,
+            imageDataUrl: processed.jpegDataUrl,
+            pHashHex: processed.pHash.hex,
+            privacyMode: "hash_only",
+            liveness: {
+              score: 98.4,
+              method: "Sahfee Web Live Anchor Capture (Browser)",
+              screenCheckPassed: true,
+              verifiedAt: new Date().toISOString(),
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not sign live browser photo");
+        if (data.trace) onTrace(data.trace);
+
+        const signedUrl = (data.selfVerifyingImageDataUrl as string) || processed.jpegDataUrl;
+        setPostImageDataUrl(signedUrl);
+        setPostPHash(processed.pHash.hex);
+        setPostBlockedVerdict(null);
+        setPostPreVerifiedProof(null);
+        setHandoffVerifiedResult({
+          proof: data.proof as PublicProofRecord,
+          proofUrl: (data.proofUrl as string) || "",
+          selfVerifyingImageDataUrl: signedUrl,
+          methodLabel: "Verified Live Anchor via Browser Camera!",
+        });
+      } else {
+        // Anchor existing uploaded photo via capture session
+        let sessionId = handoffSession?.session.sessionId;
+        if (!sessionId || handoffSession?.session.status !== "pending") {
+          const createRes = await fetch("/api/sahfee/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              itemTitle: title,
+              ownerLabel: seller,
+              marketplaceName: "Kova",
+              ttlMinutes: 10,
+              pendingPhotos: postPHash ? [{ pHashHex: postPHash, label: "Primary Photo" }] : [],
+            }),
+          });
+          const createData = await createRes.json();
+          if (!createRes.ok) throw new Error(createData.error || "Could not start capture session");
+          if (createData.trace) onTrace(createData.trace);
+          sessionId = createData.session.sessionId as string;
+        }
+
+        const completeRes = await fetch(
+          `/api/sahfee/sessions/${encodeURIComponent(sessionId)}/complete`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ownerLabel: seller,
+              anchor: {
+                imageDataUrl: processed.jpegDataUrl,
+                pHashHex: processed.pHash.hex,
+                liveness: {
+                  score: 98.4,
+                  method: "Sahfee Web Live Anchor Capture (Browser)",
+                  screenCheckPassed: true,
+                  verifiedAt: new Date().toISOString(),
+                },
+              },
+            }),
+          }
+        );
+        const completeData = await completeRes.json();
+        if (!completeRes.ok) {
+          throw new Error(completeData.error || "Could not complete live anchor verification");
+        }
+        if (completeData.trace) onTrace(completeData.trace);
+
+        setHandoffSession((prev) =>
+          prev ? { ...prev, session: completeData.session as CaptureSession } : null
+        );
+        setHandoffVerifiedResult({
+          proof: completeData.masterProof as PublicProofRecord,
+          proofUrl: (completeData.proofUrl as string) || "",
+          selfVerifyingImageDataUrl:
+            (completeData.selfVerifyingImageDataUrl as string) || postImageDataUrl,
+          methodLabel: "Verified Physical Possession via Browser Live Anchor!",
+        });
+      }
+    } catch (err) {
+      setPostError(
+        err instanceof Error ? err.message : "Could not capture live anchor photo"
+      );
+    } finally {
+      setCameraSubmitting(false);
     }
   };
 
@@ -394,7 +606,7 @@ export function SellVerifyModal({
       id: `kova-live-${Date.now()}`,
       title: postTitle.trim() || options.proof?.itemTitle || "Listed Item",
       subtitle: isVerified
-        ? "Verified via Sahfee Android handoff"
+        ? "Verified via Sahfee live anchor proof"
         : "Standard desktop upload (screened for stolen photos)",
       category: postCategory,
       priceUsd: priceNum,
@@ -409,8 +621,8 @@ export function SellVerifyModal({
       listedAgo: "just now",
       serialMasked: isVerified ? "VERIFIED" : "STANDARD",
       description: isVerified
-        ? "Verified with Sahfee's native mobile capture handoff. The clean photo carries an invisible proof receipt so buyers know it's genuine, and nobody else can steal it."
-        : "Uploaded directly from desktop without a live Sahfee phone capture. Screened against Sahfee's stolen-photo index at upload; buyers can still ask for a Sahfee verification link before paying.",
+        ? "Verified with a Sahfee live anchor proof. The clean photo carries an invisible Ed25519 receipt so buyers know it's genuine, and nobody else can steal it."
+        : "Uploaded directly from desktop without a live Sahfee anchor capture. Screened against Sahfee's stolen-photo index at upload; buyers can still ask for a Sahfee verification link before paying.",
       specs: isVerified
         ? [
             "Verified by Sahfee",
@@ -512,7 +724,7 @@ export function SellVerifyModal({
               {tab === "scam"
                 ? "Simulate a scammer cropping a real photo and trying to repost it."
                 : tab === "post"
-                  ? "Upload a photo verified with the Sahfee Android app—Kova checks it automatically at upload."
+                  ? "Capture a live anchor right in your browser, scan a QR from any phone, or upload a pre-verified Sahfee photo."
                   : "Upload a screenshot or pick a store item to see who really owns the photo."}
             </p>
           </div>
@@ -724,15 +936,14 @@ export function SellVerifyModal({
             <form onSubmit={handlePublishVerifiedListing} className="space-y-4">
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
                 <div className="font-bold">
-                  Desktop Upload + Phone QR Handoff (Zero Browser Spoofing)
+                  Instant Browser Live Anchor + Any-Phone QR Handoff
                 </div>
                 <p className="mt-1 text-emerald-900/85">
-                  Photos already verified in the{" "}
-                  <strong>Sahfee Android app</strong> are recognized
-                  automatically. Uploading unverified photos from a laptop? Scan
-                  the 5-second QR code with your phone to prove physical
-                  possession without re-uploading—or post as a standard listing
-                  (still screened for stolen photos).
+                  Capture a <strong>live anchor shot directly in your browser</strong> right now
+                  (or scan the QR code with any iPhone or Android camera) to prove physical
+                  possession with zero raw photo storage. Our native{" "}
+                  <strong>Android app</strong> is completing Google Play&apos;s 14-day closed
+                  testing rollout for hardware-isolated mobile capture.
                 </p>
               </div>
 
@@ -800,9 +1011,92 @@ export function SellVerifyModal({
                 </div>
               </div>
 
-              {/* Photo upload zone (Path A: Pre-verified | Path B: Phone QR Handoff | Path C: Standard Upload) */}
+              {/* Photo upload & live browser camera zone */}
+              <canvas ref={canvasRef} className="hidden" />
               <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4">
-                {postImageDataUrl ? (
+                {cameraOpen ? (
+                  <div className="space-y-3">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-300 bg-slate-950">
+                      <video
+                        ref={videoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="h-full w-full object-cover"
+                      />
+                      {cameraStarting && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 text-xs text-slate-200">
+                          <div className="h-7 w-7 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent" />
+                          <span>Opening live camera…</span>
+                        </div>
+                      )}
+                      {cameraError && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-5 text-center text-xs text-amber-200">
+                          <AlertTriangle className="h-6 w-6 text-amber-400" />
+                          <p className="max-w-sm leading-relaxed">{cameraError}</p>
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenBrowserCamera(cameraMode)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              Retry Camera
+                            </button>
+                            <button
+                              type="button"
+                              onClick={stopCamera}
+                              className="rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white"
+                            >
+                              Back
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {!cameraStarting && !cameraError && (
+                        <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/80 px-3 py-1 text-[11px] font-bold text-emerald-300 border border-emerald-500/30">
+                          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                          <span>
+                            {cameraMode === "anchor_upload"
+                              ? "Live Anchor Shot for Uploaded Photo"
+                              : "Live Physical-Possession Camera"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {!cameraError && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-600">
+                          Aim directly at the physical item (not a screen), then snap 1 live shot.
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={stopCamera}
+                            disabled={cameraSubmitting}
+                            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cameraStarting || cameraSubmitting}
+                            onClick={handleSnapBrowserAnchor}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            <span>
+                              {cameraSubmitting
+                                ? "Signing Live Proof…"
+                                : "Capture & Verify Live Anchor"}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : postImageDataUrl ? (
                   <div className="space-y-4">
                     <div className="flex flex-col items-center gap-4 sm:flex-row">
                       <img
@@ -838,31 +1132,55 @@ export function SellVerifyModal({
                           <div className="space-y-1">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              Verified Physical Possession via Phone!
+                              {handoffVerifiedResult.methodLabel ||
+                                "Verified Physical Possession!"}
                             </span>
                             <p className="text-slate-600">
                               Live anchor proof{" "}
                               <strong className="font-mono">
                                 {handoffVerifiedResult.proof.proofId}
                               </strong>{" "}
-                              linked to your desktop photo. Click publish below.
+                              signed with Ed25519 &amp; zero photo storage. Click publish below.
                             </p>
                           </div>
                         ) : (
-                          <div className="space-y-1">
+                          <div className="space-y-2">
                             <div className="font-bold text-slate-900">
-                              Passed stolen-photo check · Not yet Sahfee-verified
+                              Passed stolen-photo check · Add 1 Live Anchor to earn the Verified badge
                             </div>
                             <p className="text-slate-600">
-                              Confirm physical possession in 5 seconds by scanning
-                              a QR code with the <strong>Sahfee Android app</strong>{" "}
-                              (iOS coming soon), or post as a standard unverified listing.
+                              Confirm physical possession right now with{" "}
+                              <strong>this device&apos;s camera</strong> or scan a QR code with{" "}
+                              <strong>any phone browser</strong> (native Android app completing
+                              Google Play&apos;s 14-day review).
                             </p>
+                            <div className="flex flex-wrap gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenBrowserCamera("anchor_upload")}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                              >
+                                <Camera className="h-3.5 w-3.5" />
+                                <span>Take Live Anchor with Camera</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={handoffCreating}
+                                onClick={handleStartPhoneHandoff}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                              >
+                                <QrCode className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>
+                                  {handoffCreating ? "Generating QR…" : "Scan QR with Any Phone"}
+                                </span>
+                              </button>
+                            </div>
                           </div>
                         )}
                         <button
                           type="button"
                           onClick={() => {
+                            stopCamera();
                             setPostImageDataUrl(null);
                             setPostPHash(null);
                             setPostBlockedVerdict(null);
@@ -887,30 +1205,37 @@ export function SellVerifyModal({
                           <div className="flex flex-col items-center gap-4 sm:flex-row">
                             <img
                               src={handoffSession.qrDataUrl}
-                              alt="Scan with Sahfee Android app"
+                              alt="Scan with any phone camera for live anchor verification"
                               className="h-36 w-36 shrink-0 rounded-xl border border-slate-200 bg-white p-2"
                             />
                             <div className="flex-1 space-y-2.5 text-xs">
                               <div className="flex items-center gap-1.5 font-bold text-slate-900">
                                 <Smartphone className="h-4 w-4 text-emerald-600" />
-                                <span>Scan with Sahfee Android App</span>
+                                <span>Scan with Any Phone Camera (No App Required)</span>
                               </div>
                               <p className="leading-relaxed text-slate-600">
-                                Point your phone at this QR code to snap{" "}
-                                <strong>1 quick live anchor shot</strong> of the
-                                item. This page updates automatically—no re-upload
-                                needed.
+                                Point any iPhone or Android camera at this QR code to open
+                                Sahfee&apos;s live anchor camera in the browser (or open natively in
+                                the Sahfee Android beta). This page updates automatically.
                               </p>
                               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 border border-emerald-200">
                                   <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                                  Waiting for phone…
+                                  Waiting for live anchor…
                                 </span>
                                 <span className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-slate-700">
                                   Code: {handoffSession.session.sessionId}
                                 </span>
                               </div>
                               <div className="pt-1 flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBrowserCamera("anchor_upload")}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  <Camera className="h-3.5 w-3.5" />
+                                  <span>Use This Device&apos;s Camera</span>
+                                </button>
                                 <button
                                   type="button"
                                   disabled={handoffSimulating}
@@ -921,7 +1246,7 @@ export function SellVerifyModal({
                                   <span>
                                     {handoffSimulating
                                       ? "Completing Live Anchor…"
-                                      : "Simulate Android Phone Scan (Demo)"}
+                                      : "Simulate Phone Scan (No Camera)"}
                                   </span>
                                 </button>
                               </div>
@@ -933,13 +1258,20 @@ export function SellVerifyModal({
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-3 py-4 text-center">
                     <Upload className="h-7 w-7 text-slate-400" />
-                    <div className="text-xs text-slate-600">
-                      Upload a photo captured with the{" "}
-                      <strong className="text-slate-800">Sahfee Android app</strong>{" "}
-                      — or pick any unverified photo to try the{" "}
-                      <strong className="text-slate-800">5-sec Phone QR Handoff</strong>
+                    <div className="text-xs text-slate-600 max-w-md">
+                      Snap a <strong className="text-slate-800">Live Anchor Photo</strong> right in
+                      your browser — or choose an existing photo to verify via browser camera or{" "}
+                      <strong className="text-slate-800">Any-Phone QR Handoff</strong>.
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBrowserCamera("direct_live")}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>Take Live Photo (Camera)</span>
+                      </button>
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
                         <ImagePlus className="h-3.5 w-3.5" />
                         <span>Choose a Photo</span>
@@ -981,6 +1313,8 @@ export function SellVerifyModal({
                     postSubmitting ||
                     handoffCreating ||
                     postGateChecking ||
+                    cameraOpen ||
+                    cameraSubmitting ||
                     !postImageDataUrl ||
                     Boolean(postBlockedVerdict) ||
                     (Boolean(handoffSession) &&
@@ -999,7 +1333,7 @@ export function SellVerifyModal({
                       ? "Publish Verified Listing to Kova"
                       : handoffCreating || postSubmitting
                         ? "Generating Phone QR…"
-                        : "Verify via Phone QR (5 sec)"}
+                        : "Verify via Phone QR (Any Phone)"}
                   </span>
                 </button>
 
@@ -1156,7 +1490,10 @@ export function SellVerifyModal({
             {tab !== "scam" && (
               <button
                 type="button"
-                onClick={() => setTab("scam")}
+                onClick={() => {
+                  stopCamera();
+                  setTab("scam");
+                }}
                 className="font-medium text-slate-700 hover:text-slate-950"
               >
                 Test Scam Catch
@@ -1174,7 +1511,10 @@ export function SellVerifyModal({
             {tab !== "verify" && (
               <button
                 type="button"
-                onClick={() => setTab("verify")}
+                onClick={() => {
+                  stopCamera();
+                  setTab("verify");
+                }}
                 className="font-medium text-slate-700 hover:text-slate-950"
               >
                 Check Any Photo

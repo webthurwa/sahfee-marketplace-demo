@@ -72,7 +72,7 @@ if (verdict === "stolen_or_reused" || verdict === "reported_stolen") {
   return Response.json({ blocked: true, match }, { status: 403 });
 }`;
 
-  const qrHandoffSnippet = `// Desktop-to-phone QR handoff for unverified desktop uploads
+  const qrHandoffSnippet = `// Cross-device QR handoff (works in any phone browser via handoffUrl + native Android deepLinkUrl)
 const res = await fetch("${apiBase}/api/v1/sessions", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
@@ -83,8 +83,8 @@ const res = await fetch("${apiBase}/api/v1/sessions", {
     pendingPhotos: [{ pHashHex: clientComputedPHashHex }],
   }),
 });
-const { session, deepLinkUrl } = await res.json();
-// Render deepLinkUrl as a QR code; poll GET /api/v1/sessions/\${session.sessionId}`;
+const { session, handoffUrl, deepLinkUrl } = await res.json();
+// Render handoffUrl as a QR code (opens web Live Anchor on iOS/Android); poll GET /api/v1/sessions/\${session.sessionId}`;
 
   const offlineVerifySnippet = `import { extractProofFromJpeg, verifyProofOffline } from "@sahfee/sdk";
 
@@ -282,8 +282,8 @@ const isValid = embedded ? await verifyProofOffline(embedded, keys[0]) : false;`
                 },
                 {
                   key: "handoff",
-                  title: "2. Cross-Device Desktop-to-Phone QR Handoff (REST API v1)",
-                  desc: "Lets desktop sellers verify unverified gallery photos with 1 live shot in the Sahfee Android app—zero browser webcam spoofing.",
+                  title: "2. Cross-Device Phone QR Handoff & Browser Live Anchor (REST API v1)",
+                  desc: "Verify desktop gallery photos with 1 live anchor shot via browser camera or by scanning the QR code on any iPhone/Android (native mobile apps add hardware pipeline isolation).",
                   code: qrHandoffSnippet,
                 },
                 {

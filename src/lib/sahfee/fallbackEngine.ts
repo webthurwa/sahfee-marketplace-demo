@@ -698,7 +698,7 @@ export function fallbackCreateCaptureSession(params: {
   return {
     session,
     deepLinkUrl: `sahfee://session?id=${encodeURIComponent(sessionId)}&api=${encodeURIComponent(params.issuerOrigin)}`,
-    handoffUrl: `${params.issuerOrigin}/verify?session=${encodeURIComponent(sessionId)}`,
+    handoffUrl: `${params.issuerOrigin}/session/${encodeURIComponent(sessionId)}`,
   };
 }
 
