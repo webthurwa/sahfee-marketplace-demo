@@ -27,6 +27,7 @@ import type {
   SahfeeKeySet,
   TransferClaim,
 } from "@/lib/sahfee/types";
+import { sahfeeFetch } from "@/lib/sahfee/browserClient";
 import {
   dataUrlToBytes,
   extractProofFromJpeg,
@@ -125,7 +126,7 @@ export function ListingDetailModal({
     try {
       let activeKeys = keySet;
       if (!activeKeys) {
-        const res = await fetch("/api/sahfee/keys");
+        const res = await sahfeeFetch("/api/sahfee/keys");
         const data = await res.json();
         activeKeys = data.keySet as SahfeeKeySet;
         if (data.trace) onTrace(data.trace);
@@ -194,7 +195,7 @@ export function ListingDetailModal({
         ? `TRK-${Math.floor(100000 + Math.random() * 900000)}`
         : undefined;
 
-      const res = await fetch(
+      const res = await sahfeeFetch(
         `/api/sahfee/proofs/${encodeURIComponent(proof.proofId)}/transfer`,
         {
           method: "POST",
@@ -246,7 +247,7 @@ export function ListingDetailModal({
     setRedeeming(true);
     setTransferError(null);
     try {
-      const res = await fetch(
+      const res = await sahfeeFetch(
         `/api/sahfee/claims/${encodeURIComponent(transferClaim.claim.token)}`,
         {
           method: "POST",
@@ -289,7 +290,7 @@ export function ListingDetailModal({
     setCancelling(true);
     setTransferError(null);
     try {
-      const res = await fetch(
+      const res = await sahfeeFetch(
         `/api/sahfee/claims/${encodeURIComponent(transferClaim.claim.token)}`,
         {
           method: "DELETE",
@@ -321,7 +322,7 @@ export function ListingDetailModal({
     setReportingStolen(true);
     setSafetyError(null);
     try {
-      const res = await fetch(
+      const res = await sahfeeFetch(
         `/api/sahfee/proofs/${encodeURIComponent(proof.proofId)}`,
         {
           method: "PATCH",

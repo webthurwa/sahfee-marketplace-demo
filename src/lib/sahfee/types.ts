@@ -1,6 +1,6 @@
 /**
  * Sahfee REST API v1 & Marketplace Integration Types
- * Matches OpenAPI 3.1 contract at https://app.sahfee.tech/api/v1
+ * Matches OpenAPI 3.1 contract in webthurwa/sahfee (docs/openapi.yaml)
  */
 
 export type ProofStatus = "verified" | "in_transit" | "transferred" | "reported_stolen";

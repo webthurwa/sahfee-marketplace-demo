@@ -43,6 +43,8 @@ export interface MarketplaceListing {
   isUserCreated?: boolean;
 }
 
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
+
 export const INITIAL_CATALOG: MarketplaceListing[] = [
   {
     id: "kova-mbp-m4",
@@ -68,7 +70,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "1TB Storage",
       "100% Battery Health",
     ],
-    imagePath: "/items/macbook-pro-m4.jpg",
+    imagePath: `${BASE_PATH}/items/macbook-pro-m4.jpg`,
     initialMode: "sahfee_live",
   },
   {
@@ -95,7 +97,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "4K Video Ready",
       "Includes Charger & Strap",
     ],
-    imagePath: "/items/sony-a7iv.jpg",
+    imagePath: `${BASE_PATH}/items/sony-a7iv.jpg`,
     initialMode: "sahfee_live",
   },
   {
@@ -122,7 +124,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "Sapphire Crystal Back",
       "Original Box & Papers",
     ],
-    imagePath: "/items/omega-speedmaster.jpg",
+    imagePath: `${BASE_PATH}/items/omega-speedmaster.jpg`,
     initialMode: "sahfee_live",
   },
   {
@@ -149,7 +151,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "99% Battery Health",
       "Box & USB-C Cable",
     ],
-    imagePath: "/items/iphone-16-pro.jpg",
+    imagePath: `${BASE_PATH}/items/iphone-16-pro.jpg`,
     initialMode: "sahfee_live",
   },
   {
@@ -176,7 +178,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "Includes Leather Pouch",
       "Blocked Across Sahfee",
     ],
-    imagePath: "/items/leica-q3.jpg",
+    imagePath: `${BASE_PATH}/items/leica-q3.jpg`,
     initialMode: "sahfee_stolen_demo",
   },
   {
@@ -203,7 +205,7 @@ export const INITIAL_CATALOG: MarketplaceListing[] = [
       "HDMI Cable Included",
       "Not Verified Yet",
     ],
-    imagePath: "/items/ps5-pro.jpg",
+    imagePath: `${BASE_PATH}/items/ps5-pro.jpg`,
     initialMode: "unverified",
   },
 ];

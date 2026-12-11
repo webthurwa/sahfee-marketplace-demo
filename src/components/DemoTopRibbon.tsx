@@ -27,7 +27,7 @@ export function DemoTopRibbon({
   syncing,
 }: DemoTopRibbonProps) {
   const isLive = health?.mode === "live";
-  const webUrl = health?.webUrl || "https://sahfee.tech";
+  const webUrl = health?.webUrl || "https://webthurwa.github.io/sahfee-web";
 
   return (
     <div className="border-b border-zinc-800 bg-zinc-950 text-zinc-200">

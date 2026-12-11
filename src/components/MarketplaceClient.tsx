@@ -24,6 +24,7 @@ import type {
   SahfeeKeySet,
 } from "@/lib/sahfee/types";
 import { processImageInBrowser } from "@/lib/sahfee/cryptoClient";
+import { resetBrowserSahfeeState, sahfeeFetch } from "@/lib/sahfee/browserClient";
 import { ListingCard } from "./ListingCard";
 import { ListingDetailModal } from "./ListingDetailModal";
 import { SellVerifyModal, type SellModalTab } from "./SellVerifyModal";
@@ -66,8 +67,8 @@ export function MarketplaceClient() {
   const runCatalogSync = useCallback(async () => {
     try {
       const [healthRes, keysRes] = await Promise.all([
-        fetch("/api/sahfee/health", { cache: "no-store" }),
-        fetch("/api/sahfee/keys", { cache: "no-store" }),
+        sahfeeFetch("/api/sahfee/health", { cache: "no-store" }),
+        sahfeeFetch("/api/sahfee/keys", { cache: "no-store" }),
       ]);
       const healthData = (await healthRes.json()) as SahfeeHealthStatus;
       const keysData = await keysRes.json();
@@ -87,7 +88,7 @@ export function MarketplaceClient() {
               { maxWidth: 960, quality: 0.88 }
             );
 
-            const createRes = await fetch("/api/sahfee/proofs", {
+            const createRes = await sahfeeFetch("/api/sahfee/proofs", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -114,7 +115,7 @@ export function MarketplaceClient() {
               item.initialMode === "sahfee_stolen_demo" &&
               proof.status !== "reported_stolen"
             ) {
-              const patchRes = await fetch(
+              const patchRes = await sahfeeFetch(
                 `/api/sahfee/proofs/${encodeURIComponent(proof.proofId)}`,
                 {
                   method: "PATCH",
@@ -149,6 +150,7 @@ export function MarketplaceClient() {
   }, [pushTrace]);
 
   const handleManualResync = useCallback(() => {
+    resetBrowserSahfeeState();
     setSyncing(true);
     setVerifiedListingId(null);
     setScamTested(false);
@@ -223,7 +225,7 @@ export function MarketplaceClient() {
 
   const firstVerifiedProofId =
     firstVerifiedListing?.proof?.proofId || "shf_8f2a9c41";
-  const webUrl = health?.webUrl || "https://sahfee.tech";
+  const webUrl = health?.webUrl || "https://webthurwa.github.io/sahfee-web";
 
   return (
     <div className="flex min-h-screen flex-col bg-[#fafaf9] text-slate-900">

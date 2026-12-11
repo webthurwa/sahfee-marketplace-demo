@@ -37,7 +37,7 @@ export function IntegrationInspectorDrawer({
 
   if (!open) return null;
 
-  const apiBase = health?.apiBaseUrl || "https://app.sahfee.tech";
+  const apiBase = health?.apiBaseUrl || "https://your-sahfee-server.example.com";
 
   const copySnippet = async (key: string, text: string) => {
     try {

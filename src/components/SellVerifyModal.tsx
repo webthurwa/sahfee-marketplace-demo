@@ -23,6 +23,7 @@ import type {
   SahfeeApiTrace,
   VerifyResult,
 } from "@/lib/sahfee/types";
+import { sahfeeFetch } from "@/lib/sahfee/browserClient";
 import {
   createScammerScreenshot,
   dataUrlToBytes,
@@ -166,7 +167,7 @@ export function SellVerifyModal({
 
     const timer = window.setInterval(async () => {
       try {
-        const res = await fetch(
+        const res = await sahfeeFetch(
           `/api/sahfee/sessions/${encodeURIComponent(activePendingSessionId)}`,
           { cache: "no-store" }
         );
@@ -212,7 +213,7 @@ export function SellVerifyModal({
         selectedScamTarget.imagePath;
       const attack = await createScammerScreenshot(originalSrc);
 
-      const res = await fetch("/api/sahfee/verify", {
+      const res = await sahfeeFetch("/api/sahfee/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -273,7 +274,7 @@ export function SellVerifyModal({
           setPostGateChecking(true);
           try {
             const seller = postSeller.trim() || "@alex_gear";
-            const gateRes = await fetch("/api/sahfee/verify", {
+            const gateRes = await sahfeeFetch("/api/sahfee/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -301,7 +302,7 @@ export function SellVerifyModal({
         } else {
           setVerifyImagePreview(rawDataUrl);
           setVerifyRunning(true);
-          const res = await fetch("/api/sahfee/verify", {
+          const res = await sahfeeFetch("/api/sahfee/verify", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -336,7 +337,7 @@ export function SellVerifyModal({
     setPostError(null);
     try {
       const seller = postSeller.trim() || "@alex_gear";
-      const res = await fetch("/api/sahfee/sessions", {
+      const res = await sahfeeFetch("/api/sahfee/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -446,7 +447,7 @@ export function SellVerifyModal({
 
       if (cameraMode === "direct_live" || !postImageDataUrl) {
         // Direct live capture → sign directly via POST /api/sahfee/proofs
-        const res = await fetch("/api/sahfee/proofs", {
+        const res = await sahfeeFetch("/api/sahfee/proofs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -482,7 +483,7 @@ export function SellVerifyModal({
         // Anchor existing uploaded photo via capture session
         let sessionId = handoffSession?.session.sessionId;
         if (!sessionId || handoffSession?.session.status !== "pending") {
-          const createRes = await fetch("/api/sahfee/sessions", {
+          const createRes = await sahfeeFetch("/api/sahfee/sessions", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -499,7 +500,7 @@ export function SellVerifyModal({
           sessionId = createData.session.sessionId as string;
         }
 
-        const completeRes = await fetch(
+        const completeRes = await sahfeeFetch(
           `/api/sahfee/sessions/${encodeURIComponent(sessionId)}/complete`,
           {
             method: "POST",
@@ -551,7 +552,7 @@ export function SellVerifyModal({
     setPostError(null);
     try {
       const seller = postSeller.trim() || "@alex_gear";
-      const res = await fetch(
+      const res = await sahfeeFetch(
         `/api/sahfee/sessions/${encodeURIComponent(handoffSession.session.sessionId)}/complete`,
         {
           method: "POST",
@@ -683,7 +684,7 @@ export function SellVerifyModal({
     setVerifyRunning(true);
     setVerifyImagePreview(null);
     try {
-      const res = await fetch("/api/sahfee/verify", {
+      const res = await sahfeeFetch("/api/sahfee/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

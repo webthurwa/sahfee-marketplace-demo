@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 const DEMO_URL = (
-  process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.sahfee.tech"
+  process.env.NEXT_PUBLIC_DEMO_URL ||
+  "https://webthurwa.github.io/sahfee-marketplace-demo"
 ).replace(/\/$/, "");
 
 export const metadata: Metadata = {
